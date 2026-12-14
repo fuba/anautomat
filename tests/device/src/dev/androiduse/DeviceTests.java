@@ -35,8 +35,8 @@ public final class DeviceTests extends Instrumentation {
   if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("same-signer.apk")){
    File fixture=new File(getTargetContext().getCacheDir(),"test-update.apk");
    try{try(InputStream in=getContext().getAssets().open("same-signer.apk");OutputStream out=new FileOutputStream(fixture)){in.transferTo(out);}
-    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.3.1");
-    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.3.1/"+asset.getString("name"));}
+    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.3.2");
+    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.3.2/"+asset.getString("name"));}
     updates.verifyPackage(fixture,new UpdatePolicy(metadata));
     boolean rejectedVersion=false;try{updates.verifyPackage(fixture,latest);}catch(SecurityException expected){rejectedVersion=true;}if(!rejectedVersion)throw new AssertionError("Wrong APK version accepted");
     android.content.pm.PackageInfo apk=getTargetContext().getPackageManager().getPackageArchiveInfo(fixture.getAbsolutePath(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
@@ -108,7 +108,10 @@ public final class DeviceTests extends Instrumentation {
   String previous=api.chat.model();
   try{
    api.configure(key,"gpt-4.1-mini");
-   api.selectModel("gpt-4.1");
+   org.json.JSONArray stale=api.models();
+   api.selectApiModel("gpt-4.1");
+   api.choose(stale,0);
+   if(!api.model().equals("gpt-4.1"))throw new AssertionError("Stale picker selection applied");
    Connections reopened=new Connections(getTargetContext(),file);
    if(!reopened.apiSelected()||!reopened.apiToken().equals(key)||!reopened.model().equals("gpt-4.1")||reopened.models().length()!=2)throw new AssertionError("API config was lost");
    try(InputStream in=new FileInputStream(new File(getTargetContext().getNoBackupFilesDir(),file))){
@@ -121,9 +124,16 @@ public final class DeviceTests extends Instrumentation {
    if(!text.getJSONObject("text").getJSONObject("format").getJSONObject("schema").toString().contains("inspect_screen"))throw new AssertionError("Missing vision request");
    JSONObject vision=planner.request(source.put("vision","image").put("image","cGl4ZWxz"));
    if(vision.getJSONArray("input").getJSONObject(0).getJSONArray("content").length()!=2||vision.getJSONObject("text").getJSONObject("format").getJSONObject("schema").toString().contains("inspect_screen"))throw new AssertionError("Vision request loop");
+   long revision=reopened.revision();
+   if(!key.equals(reopened.token(revision,true,"gpt-4.1")))throw new AssertionError("Wrong API token");
    reopened.select(false);
+   try{reopened.selectApiModel("gpt-4.1");throw new AssertionError("API edit applied to ChatGPT");}catch(IOException expected){}
    if(!reopened.model().equals(previous))throw new AssertionError("API selection changed ChatGPT");
-   reopened.select(true);reopened.forget();
+   reopened.select(true);
+   try{reopened.token(revision,true,"gpt-4.1");throw new AssertionError("Stale connection accepted");}catch(IOException expected){}
+   reopened.choose(reopened.models(),0);
+   if(!reopened.model().equals("gpt-4.1-mini"))throw new AssertionError("Picker failed");
+   reopened.forget();
    if(new Connections(getTargetContext(),file).hasKey())throw new AssertionError("Forgotten key recovered");
   }finally{api.store.clear();}
  }

@@ -8,10 +8,16 @@ import java.net.*;
 final class DirectPlanner {
  private final Context context;private final Connections auth;final boolean api;final String model;private final UsageMeter meter;private volatile HttpURLConnection active;private volatile boolean cancelled;
  DirectPlanner(Context context,UsageMeter meter){this(context,meter,Connections.get(context));}
- DirectPlanner(Context context,UsageMeter meter,Connections connection){this.context=context;auth=connection;api=auth.apiSelected();model=auth.model();this.meter=meter;}
+ private final long revision;
+ DirectPlanner(Context context,UsageMeter meter,Connections connection){
+  this.context=context;auth=connection;this.meter=meter;
+  synchronized(connection){api=connection.apiSelected();model=connection.model();revision=connection.revision();}
+ }
  void cancel(){cancelled=true;HttpURLConnection c=active;if(c!=null)c.disconnect();}
  JSONObject next(JSONObject observation,java.util.function.BiConsumer<String,String> progress)throws Exception{
-  if(cancelled)throw new IOException(I18n.text(context,"stopped"));if(auth.apiSelected()!=api)throw new IOException(I18n.text(context,"auth_changed"));String token=api?auth.apiToken():auth.chat.accessToken();if(model.isEmpty())throw new IOException(I18n.text(context,"load_models"));
+  if(cancelled)throw new IOException(I18n.text(context,"stopped"));
+  if(model.isEmpty())throw new IOException(I18n.text(context,"load_models"));
+  String token=auth.token(revision,api,model);
   JSONObject body=request(observation);
   HttpURLConnection c=OpenAiHttp.open(Protocol.RESOURCE+"/responses","POST",token);active=c;java.util.Timer timeout=new java.util.Timer(true);timeout.schedule(new java.util.TimerTask(){public void run(){c.disconnect();}},150000);
   boolean readingResponse=false;try{if(cancelled)throw new IOException(I18n.text(context,"stopped"));c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("Accept","text/event-stream");try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes("UTF-8"));}int code=c.getResponseCode();meter.headers(c.getHeaderField("x-ratelimit-remaining-tokens"));if(code!=200)throw OpenAiHttp.responseFailure(c);String result;readingResponse=true;try(Reader in=new InputStreamReader(c.getInputStream(),"UTF-8")){result=Protocol.readResponse(in,meter::usage,progress);}if(cancelled)throw new IOException(I18n.text(context,"stopped"));JSONObject action=Protocol.validateAction(AutomationJson.object(result,50000),observation.getInt("width"),observation.getInt("height"));

@@ -1,4 +1,4 @@
-anautomat 1.3.0 adds personal OpenAI API keys, shared model selection, adaptive vision and in-place questions.
+anautomat 1.3.1 adds personal OpenAI API keys, shared model selection, adaptive vision and in-place questions.
 
 - Choose ChatGPT or OpenAI API in the control center. Use the model picker under GOAL in either surface, or enter an API model ID manually. Each connection remembers its selection.
 - Accessibility text is used first. Sparse screens and visual surfaces trigger image input automatically. The model can also request a fresh screenshot when it needs more detail.

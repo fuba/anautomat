@@ -44,7 +44,18 @@ public class AgentService extends AccessibilityService {
  void progress(String text){liveText=text;tickerState.update(text,android.os.SystemClock.uptimeMillis(),!appVisible&&(floating==null||floating.panel==null));}
  static void markTickerSeen(){tickerState.update(liveText,android.os.SystemClock.uptimeMillis(),false);if(instance!=null&&instance.floating!=null)instance.floating.ticker.setVisibility(android.view.View.INVISIBLE);}
  void log(String s){progress(s);RunLog.get(this).add(s);status=s+"\n"+status; if(status.length()>7000)status=status.substring(0,7000);}
- public void startGoal(String g){Connections config=Connections.get(this);if(g.trim().isEmpty()||running||pending!=null||config.busy())return;if(!config.connected()){log(I18n.text(AgentService.this,"please_sign_in"));return;}if(config.model().isEmpty()){log(I18n.text(AgentService.this,"load_models"));return;}wantImage=false;GoalSettings.goal(this,g);goal=g;running=true;paused=false;limitReached=false;budget.renew();retries.reset();meter=new UsageMeter();generation++;step=0;planner=new DirectPlanner(this,meter);history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(AgentService.this,"start_prefix")+g);observe(generation);}
+ public void startGoal(String g){
+  Connections config=Connections.get(this);
+  if(g.trim().isEmpty()||running||pending!=null)return;
+  synchronized(config){
+   if(config.busy())return;
+   if(!config.connected()){log(I18n.text(this,"please_sign_in"));return;}
+   if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
+   meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
+  }
+  wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
+  history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(this,"start_prefix")+g);observe(generation);
+ }
  public void stopGoal(String reason){pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
  public void pauseGoal(String reason){if(!running)return;running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
  public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}

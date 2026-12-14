@@ -16,6 +16,7 @@ final class Connections {
  final Context context;
  private JSONObject api;
  private boolean useApi;
+ private long revision;
  volatile boolean editing,loading;
  volatile String error="";
  Connections(Context c,String filename){
@@ -38,8 +39,23 @@ final class Connections {
   if(!useApi||api==null)throw new IOException(I18n.text(context,"auth_changed"));
   return api.optString("key");
  }
+ // A planner may never pick up credentials from a replacement connection.
+ synchronized long revision(){return revision;}
+ synchronized void requireSelection(long expected,boolean apiMode,String id)throws IOException{
+  if(expected!=revision||apiMode!=useApi||!id.equals(model()))throw new IOException(I18n.text(context,"auth_changed"));
+ }
+ String token(long expected,boolean apiMode,String id)throws Exception{
+  synchronized(this){
+   requireSelection(expected,apiMode,id);
+   if(apiMode)return apiToken();
+  }
+  // Refresh can make a network request. Keep it outside the UI's lock.
+  String token=chat.accessToken();
+  requireSelection(expected,false,id);
+  return token;
+ }
  private void commit(JSONObject next)throws Exception{
-  store.write(next);api=next;useApi=next.getBoolean("selected");error="";
+  store.write(next);api=next;useApi=next.getBoolean("selected");revision++;error="";
  }
  synchronized void select(boolean keyMode)throws Exception{
   if(useApi==keyMode)return;
@@ -47,10 +63,16 @@ final class Connections {
   commit(new JSONObject(api.toString()).put("selected",keyMode));
  }
  synchronized void forget(){
-  store.clear();api=null;useApi=false;error="";
+  store.clear();api=null;useApi=false;revision++;error="";
  }
- synchronized void selectModel(String id)throws Exception{
-  if(!useApi){chat.selectModel(id);error="";return;}
+ synchronized void choose(JSONArray expected,int index)throws Exception{
+  if(busy()||expected==null||models()!=expected)return;
+  String id=expected.getJSONObject(index).getString("slug");
+  if(!useApi){chat.selectModel(id);revision++;error="";return;}
+  selectApiModel(id);
+ }
+ synchronized void selectApiModel(String id)throws Exception{
+  if(!useApi||busy())throw new IOException(I18n.text(context,"auth_changed"));
   ModelCatalog.checkId(id);
   JSONObject next=new JSONObject(api.toString());
   JSONArray models=next.getJSONArray("models");
@@ -72,11 +94,12 @@ final class Connections {
   commit(new JSONObject().put("key",key).put("selected",true).put("models",list).put("model",id));
  }
  void reload()throws Exception{
-  if(!apiSelected()){chat.loadModels();error="";return;}
-  String key=apiToken();
+  String key;long expected;
+  synchronized(this){key=useApi?apiToken():null;expected=revision;}
+  if(key==null){chat.loadModels();error="";return;}
   JSONArray list=ModelCatalog.parse(OpenAiHttp.json(Protocol.RESOURCE+"/models","GET",key,null,null),true);
   synchronized(this){
-   if(!useApi||!key.equals(apiToken()))return;
+   if(!useApi||expected!=revision)return;
    if(list.length()==0)throw new IOException(I18n.text(context,"no_models"));
    saveApi(key,model(),list);
   }

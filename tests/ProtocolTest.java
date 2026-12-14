@@ -38,6 +38,8 @@ public final class ProtocolTest {
     .put(new JSONObject().put("id","gpt-4.1-mini")).put(new JSONObject().put("id","o3"))
     .put(new JSONObject().put("id","text-embedding-3-large"))),true);
   check(catalog.length()==2&&ModelCatalog.contains(catalog,"gpt-4.1-mini")&&ModelCatalog.contains(catalog,"o3"));
+  check(!ModelCatalog.candidate("gpt-4-"+"audio".repeat(25000))&&!ModelCatalog.candidate("gpt-5-pro-2026-01-01"));
+  check(ModelCatalog.entry("gpt-4.1","sk-private").getString("display_name").equals("gpt-4.1"));
   JSONArray plan=ModelCatalog.parse(new JSONObject().put("models",new JSONArray()
     .put(new JSONObject().put("slug","a").put("visibility","list").put("display_name","Model A"))
     .put(new JSONObject().put("slug","b").put("visibility","hidden"))),false);

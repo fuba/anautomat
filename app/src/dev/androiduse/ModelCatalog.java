@@ -6,6 +6,7 @@ import java.util.*;
 
 /** Normalize plan and API catalogs. The models endpoint does not advertise input modalities. */
 final class ModelCatalog {
+ private static final String[] EXCLUDED={"audio","realtime","transcribe","tts","search","deep-research","instruct","codex","chat-latest","image","preview","computer-use","pro-"};
  static JSONArray parse(JSONObject response,boolean api)throws Exception{
   JSONArray data=response.getJSONArray(api?"data":"models");
   Set<String> seen=new HashSet<>();
@@ -15,7 +16,7 @@ final class ModelCatalog {
    JSONObject item=data.optJSONObject(i);
    if(item==null)continue;
    String id=item.optString(api?"id":"slug","");
-   if(id.isEmpty()||id.startsWith("sk-")||!seen.add(id))continue;
+   if(!validId(id)||!seen.add(id))continue;
    if(!api){
     if("list".equals(item.optString("visibility")))result.put(entry(id,item.optString("display_name",id)));
    }else if(candidate(id))ids.add(id);
@@ -25,21 +26,26 @@ final class ModelCatalog {
   return result;
  }
  static boolean candidate(String id){
-  return id.matches("(gpt-[4-9][a-z0-9.-]*|o[1-9][a-z0-9.-]*)")
-    &&!id.matches(".*(audio|realtime|transcribe|tts|search|deep-research|instruct|codex|chat-latest|image|preview|computer-use|pro($|-)).*");
+  if(id.length()>200||!id.matches("(gpt-[4-9]|o[1-9])[a-z0-9.-]*")||id.endsWith("pro"))return false;
+  for(String part:EXCLUDED)if(id.contains(part))return false;
+  return true;
  }
  static int rank(String id){
   if(id.matches(".*-\\d{4}-\\d\\d-\\d\\d$"))return 3;
   if(id.endsWith("-mini"))return 0;
   return id.endsWith("-nano")?2:1;
  }
- static JSONObject entry(String id,String label)throws JSONException{return new JSONObject().put("slug",id).put("display_name",label);}
+ static JSONObject entry(String id,String label)throws JSONException{
+  if(label.isEmpty()||label.length()>120||label.contains("sk-")||!label.matches("[\\p{L}\\p{N} _.:+()/-]+"))label=id;
+  return new JSONObject().put("slug",id).put("display_name",label);
+ }
+ static boolean validId(String id){return id.length()<=200&&!id.startsWith("sk-")&&id.matches("[A-Za-z0-9][A-Za-z0-9._:-]*");}
  static boolean contains(JSONArray list,String id)throws JSONException{
   for(int i=0;i<list.length();i++)if(id.equals(list.getJSONObject(i).getString("slug")))return true;
   return false;
  }
  static String checkId(String id)throws IOException{
-  if(id.startsWith("sk-")||!id.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,199}"))throw new IOException("Invalid model ID");
+  if(!validId(id))throw new IOException("Invalid model ID");
   return id;
  }
  static boolean validKey(String value){return value.matches("[!-~]{12,512}");}

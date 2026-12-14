@@ -22,8 +22,8 @@ final class ModelPicker extends LinearLayout {
   choices.setOnTouchListener((v,e)->{v.getParent().requestDisallowInterceptTouchEvent(e.getAction()!=MotionEvent.ACTION_UP&&e.getAction()!=MotionEvent.ACTION_CANCEL);return false;});
   choices.setOnItemClickListener((parent,view,index,id)->{
    AgentService agent=AgentService.instance;
-   if(config.busy()||agent!=null&&agent.running||config.models()!=catalog)return;
-   try{config.selectModel(catalog.getJSONObject(index).getString("slug"));}
+   if(agent!=null&&agent.running)return;
+   try{config.choose(catalog,index);}
    catch(Exception e){Toast.makeText(c,I18n.text(c,"model_save_failed"),Toast.LENGTH_LONG).show();}
    choices.setVisibility(GONE);refresh(false);
   });

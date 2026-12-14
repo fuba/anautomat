@@ -118,14 +118,14 @@ final class ConnectionCard {
  }
  private void modelDialog(){
   if(locked()||!config.apiSelected())return;
-  EditText model=field(text("model_id"));model.setText(config.model());model.selectAll();
+  EditText model=field(text("model_id"));
   LinearLayout form=Ui.column(activity);int pad=Ui.dp(activity,22);form.setPadding(pad,pad,pad,0);form.addView(model);
   AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(text("model_id")).setView(form)
     .setNegativeButton(android.R.string.cancel,null).setPositiveButton(text("save"),null).show();
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    String id=model.getText().toString().trim();
    if(!validModel(model,id))return;
-   if(!locked()&&config.apiSelected())try{config.selectModel(id);}catch(Exception e){config.error=text("model_save_failed");}
+   if(!locked())try{config.selectApiModel(id);}catch(Exception e){config.error=text("model_save_failed");}
    dialog.dismiss();refresh();
   });
  }
