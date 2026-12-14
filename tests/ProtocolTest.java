@@ -33,6 +33,31 @@ public final class ProtocolTest {
  }
  public static void main(String[] args)throws Exception{
   updatePolicyTests();
+  JSONArray catalog=ModelCatalog.parse(new JSONObject().put("data",new JSONArray()
+    .put(new JSONObject().put("id","gpt-4.1-mini")).put(new JSONObject().put("id","gpt-4o-audio-preview"))
+    .put(new JSONObject().put("id","gpt-4.1-mini")).put(new JSONObject().put("id","o3"))
+    .put(new JSONObject().put("id","text-embedding-3-large"))),true);
+  check(catalog.length()==2&&ModelCatalog.contains(catalog,"gpt-4.1-mini")&&ModelCatalog.contains(catalog,"o3"));
+  JSONArray plan=ModelCatalog.parse(new JSONObject().put("models",new JSONArray()
+    .put(new JSONObject().put("slug","a").put("visibility","list").put("display_name","Model A"))
+    .put(new JSONObject().put("slug","b").put("visibility","hidden"))),false);
+  check(plan.length()==1&&plan.getJSONObject(0).getString("display_name").equals("Model A"));
+  check(!ModelCatalog.validKey("token_header\nsecond")&&!ModelCatalog.validKey("token with spaces"));
+  reject(()->ModelCatalog.checkId("a/b"));
+  reject(()->ModelCatalog.checkId("sk-private"));
+  check(Observation.needsImage(new JSONArray(),false));
+  JSONArray nodes=new JSONArray().put(new JSONObject().put("text","A")).put(new JSONObject().put("description","B")).put(new JSONObject().put("hint","C"));
+  check(!Observation.needsImage(nodes,false)&&Observation.needsImage(nodes,true));
+  check(Observation.needsImage(nodes.put(new JSONObject().put("visual",true)),false));
+  JSONObject observation=new JSONObject().put("nodes",nodes);
+  check(Observation.content(observation).length()==1);
+  JSONArray content=Observation.content(observation.put("image","pixels"));
+  check(content.length()==2&&!content.getJSONObject(0).getString("text").contains("pixels")&&content.getJSONObject(1).getString("image_url").endsWith(",pixels"));
+  JSONObject ask=new JSONObject().put("type","ask_user").put("reason","Preference").put("text","Which day?");
+  check(Protocol.validateAction(ask,100,100).getString("text").equals("Which day?"));
+  for(Object invalid:new Object[]{JSONObject.NULL," ","x".repeat(501),23})reject(()->Protocol.validateAction(ask.put("text",invalid),100,100));
+  reject(()->new MacroPlan(new JSONArray().put(ask),100,100));
+  check(Protocol.validateAction(new JSONObject().put("type","inspect_screen").put("reason","Canvas"),100,100).getString("type").equals("inspect_screen"));
   check(Protocol.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk").equals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"));
   check(Protocol.callback("/auth/callback?state=valid&code=code&client_id=oaiapp_test","valid",null).get("client_id").equals("oaiapp_test"));
   check(Protocol.callback("/auth/callback?state=valid&code=code","valid","oaiapp_test").get("client_id").equals("oaiapp_test"));

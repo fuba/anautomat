@@ -2,7 +2,7 @@
 
 **Give your phone a goal. Let it build the tool.**
 
-An Android agent that sees the screen, operates across apps, and runs entirely on the device. Sign in with ChatGPT and keep control through a small floating button.
+An Android agent that reads the screen and operates across apps. Connect with ChatGPT or your own OpenAI API key. Choose a model and answer follow-up questions from the floating menu.
 
 [Download APK](https://github.com/fuba/anautomat/releases/latest/download/anautomat.apk) · [Watch the demo](https://github.com/fuba/anautomat/releases/download/v0.1.2/anautomat-fractal-demo.mp4) · [Security](SECURITY.md)
 
@@ -28,7 +28,7 @@ def main():
 
 This program completed the offline Android smoke test in two model steps. [Exact run and screenshot](docs/automation-evidence.md).
 
-Macros execute up to 32 validated operations sequentially without a model request between them. Label-based targets are resolved immediately before each operation and must be unique. Package guards, optional visible-text guards and settling delays prevent a stale batch from continuing after a mismatch. Pause or failure discards remaining actions; manual resume takes a fresh screenshot. Disable Starlark execution in Settings when it is not needed. [Tool APIs, limits and security boundaries](docs/automation.md) · [On-device test evidence](docs/automation-evidence.md).
+Macros execute up to 32 validated operations sequentially without a model request between them. Label-based targets are resolved immediately before each operation and must be unique. Package guards, optional visible-text guards and settling delays prevent a stale batch from continuing after a mismatch. Pause or failure discards remaining actions; manual resume reads the screen again. Disable Starlark execution in Settings when it is not needed. [Tool APIs, limits and security boundaries](docs/automation.md) · [On-device test evidence](docs/automation-evidence.md).
 
 ## Install
 
@@ -36,9 +36,23 @@ Macros execute up to 32 validated operations sequentially without a model reques
 2. Install the APK and open anautomat. Android may ask you to allow installation from the browser or file manager.
 3. Open **Accessibility settings** and enable anautomat. On devices that restrict accessibility for sideloaded apps, use **App info → Allow restricted settings**, then return to Accessibility settings.
 4. Choose **Continue with ChatGPT** and complete sign-in and consent in the system browser. After the app verifies and saves the credentials, it returns to the control center. If your device blocks the automatic return, tap **Open anautomat** on the completion page.
-5. Reload the available models if needed, enter a goal, and press **▶**.
+5. Tap the model below **GOAL** in the app or floating menu. Choose a model, enter a goal and press **▶**.
 
-Execution needs internet access and a ChatGPT account with access to the requested plan-inference scope and models. Sign-in happens on the Android device. No PC bridge, Codex CLI, API key, or adb connection is required after installation. This is an independent experimental project, not an OpenAI or Google product.
+Execution needs internet access. ChatGPT sign-in requires plan-inference access. Both connection modes run directly on Android without a PC bridge. This independent experimental project is unaffiliated with OpenAI and Google.
+
+### Use your own OpenAI API key
+
+To use API billing, skip ChatGPT sign-in and choose **Connection → OpenAI API**. Enter a personal key in the protected dialog. Leave **Model ID** empty to load the project catalog or enter an exact ID to skip the list request. With an explicit ID, the first inference checks access. API charges are separate from ChatGPT.
+
+The [models endpoint](https://developers.openai.com/api/reference/resources/models/methods/list/) lists IDs available to the project. The picker filters likely general-purpose models by name. Choose one that supports Responses, [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs/) and [image inputs](https://developers.openai.com/api/docs/guides/images-vision/). **Enter model ID** supports IDs outside the filtered list. Change models while idle or paused. Stop the Goal before switching credentials. Each connection remembers its own model. **Remove key** deletes the local copy. Revoke keys through the OpenAI dashboard.
+
+OpenAI [recommends server-side key storage](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). This optional personal-device mode stores your own key on the phone, encrypted with Android Keystore. A compromised device can still expose a key during use. Use a dedicated project key with limited permissions. Keep credentials out of Goals and replies.
+
+### Screen reading and questions
+
+The agent starts with accessibility labels and screen bounds. It attaches a screenshot automatically for sparse trees, the 350-node limit and visible SurfaceView or TextureView content. If text alone is ambiguous, the model can request a new observation with an image. That request uses another step. When Android cannot capture an image, accessible nodes remain available. An empty observation without an image pauses execution. Visible password nodes suppress image capture and their text is omitted.
+
+When the model needs a preference or missing detail, the Goal pauses and shows a question. Type a reply and tap **↑** to continue with a fresh observation. The app and overlay share one draft. Closing the menu keeps the question pending. Reopen it with the **?** badge or use **■** to end the Goal. Waiting consumes no inference steps. Replies go to the selected model as part of the current Goal.
 
 Release APKs use a persistent release signing certificate. Development APKs use a separate debug certificate and cannot be updated in place to the release build. The application ID remains `dev.androiduse` for compatibility with the prototype's data and settings.
 
@@ -61,7 +75,7 @@ The updater accepts only this repository's stable versioned release assets, boun
 
 The default step budget is **100** observations/inference requests. Change **Step limit** in the app. On exhaustion, **▶** continues in either surface. It grants another configured budget while preserving the active goal, action history, cumulative step number, token usage and log file. Execution/continuation state is held in memory and is lost when the service or process stops. Each inference has a 150-second timeout.
 
-Temporary response failures, interrupted streams, network timeouts and eligible HTTP failures trigger at most two automatic retries, with approximately 2- and 4-second backoff plus jitter. Valid `Retry-After` delays are honored; delays longer than a day pause instead. Authentication, permission, quota and invalid-response errors pause immediately. After retries are exhausted, press the play icon to resume manually. Each retry captures a fresh screen and counts toward the configured step budget. Only inference is retried; partially streamed actions are discarded and device actions are never replayed by the retry mechanism. The [OpenAI error guide](https://developers.openai.com/api/docs/guides/error-codes) describes the backoff and rate-limit behavior used here.
+Temporary response failures, interrupted streams, network timeouts and eligible HTTP failures trigger at most two automatic retries, with approximately 2- and 4-second backoff plus jitter. Valid `Retry-After` delays are honored; delays longer than a day pause instead. Authentication, permission, quota and invalid-response errors pause immediately. After retries are exhausted, press the play icon to resume manually. Each retry reads the current screen and counts toward the configured step budget. Only inference is retried; partially streamed actions are discarded and device actions are never replayed by the retry mechanism. The [OpenAI error guide](https://developers.openai.com/api/docs/guides/error-codes) describes the backoff and rate-limit behavior used here.
 
 Resume preserves an in-memory session while the accessibility service stays alive. Ending the session, force-stopping the app or restarting the service does not retain a resumable execution; saved goals and exported logs remain available.
 
@@ -80,18 +94,18 @@ The LOG text area supports scrolling, selection and copying. It uses one line br
 - Choose a **Workspace folder** to keep each Goal in `runs/<time + summary>/`: compact logs, exact Starlark source, inputs, results and macro execution records. Store reusable programs in `macros/`; ask anautomat to save, list or read one for a later Goal. Existing folder settings and old exports are retained. See [workspace details](docs/automation.md#workspace-and-reusable-macros).
 
 ```
-2026-10-15_16-55-00-123_Open Settings.txt
+runs/2026-10-15_16-55-00-123_Open Settings_a1b2c3d4/log.txt
 ```
 
 Names use the start time in Japan Standard Time, including milliseconds, followed by the first sentence of the goal shortened to 36 Unicode characters. Forbidden filename characters are removed. This title is a deterministic excerpt, without an additional model call.
 
-New entries, pause, continuation and completion update the same file in the background. The 500-entry UI limit does not truncate the run's exported history. Selecting a folder after a run exports the retained last run; before any run using the new logger, the existing UI history is exported as **Log history**. **Auto-save off** stops future updates. **Clear log** clears the UI history and leaves existing exports intact. Save errors appear in LOG.
+New entries, pause, continuation and completion update the same file in the background. The 500-entry UI limit does not truncate the run's exported history. Selecting a folder after a run exports the retained last run; before any run using the new logger, the existing UI history is exported as **Log history**. **Disconnect folder** stops future updates. **Clear log** clears the UI history and leaves existing exports intact. Save errors appear in LOG.
 
 Local history and the latest-run recovery copy are encrypted with Android Keystore. Exported files are ordinary text in the folder you choose and may contain goal text and public reasoning summaries. No authentication tokens, raw API responses or private chain-of-thought are logged.
 
 ## Data and supported operations
 
-During execution, screenshots, visible UI text, installed-app labels, the goal and action history are sent directly to the official OpenAI Responses endpoint. OAuth tokens are encrypted, backed up neither by Android nor this repository, and refreshed when required.
+During execution, screenshots when needed, visible UI text, installed-app labels, the goal, replies and action history are sent directly to the official OpenAI Responses endpoint. OAuth tokens are encrypted, excluded from backups and refreshed when required.
 
 Supported actions: launch app, tap, long press, swipe, replace focused editable text, commit text to custom inputs such as Termux and press Enter (Android 13+), Back, Home, Recents, notifications, quick settings, wait and completion/block reporting. The planner re-observes the screen after each action.
 

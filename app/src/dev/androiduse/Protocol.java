@@ -51,6 +51,11 @@ public final class Protocol {
  }
  public static JSONObject validateAction(JSONObject action,int width,int height)throws Exception{
   String tool=action.getString("type");
+  if(tool.equals("ask_user")||tool.equals("inspect_screen")){
+   if(!(action.get("reason") instanceof String))throw new IOException("Missing reason");
+   if(tool.equals("ask_user")&&(!(action.get("text") instanceof String)||action.getString("text").trim().isEmpty()||action.getString("text").length()>500))throw new IOException("Invalid question");
+   return action;
+  }
   if(tool.equals("list_macros")||tool.equals("read_macro")||tool.equals("save_macro")){
    if(!(action.get("reason") instanceof String))throw new IOException("Invalid workspace reason");
    if(!tool.equals("list_macros")){if(!(action.get("name") instanceof String))throw new IOException("Invalid macro name");WorkspacePolicy.macroName(action.getString("name"));}

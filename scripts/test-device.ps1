@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$PrepareGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -20,8 +20,8 @@ Run "$jdk\bin\jar.exe" @('uf','build/device-tests/base.apk','-C',$testDex,'class
 Run "$bt\zipalign.exe" @('-f','4','build/device-tests/base.apk','build/device-tests/aligned.apk')
 Run "$bt\apksigner.bat" @('sign','--ks','build/debug.keystore','--ks-pass','pass:android','--out','build/device-tests/tests.apk','build/device-tests/aligned.apk')
 Run "$sdk\platform-tools\adb.exe" @('-s',$Serial,'install','-r','build/device-tests/tests.apk')
-if($PrepareGoal -or $RestoreGoal){
- & "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e restore $RestoreGoal.ToString().ToLower() dev.androiduse.tests/dev.androiduse.AutomationGoalSetup
+if($PrepareGoal -or $PrepareVisionGoal -or $RestoreGoal){
+ & "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e vision $PrepareVisionGoal.ToString().ToLower() -e restore $RestoreGoal.ToString().ToLower() dev.androiduse.tests/dev.androiduse.AutomationGoalSetup
  if($LASTEXITCODE -ne 0){throw 'Goal setup failed'}
  return
 }

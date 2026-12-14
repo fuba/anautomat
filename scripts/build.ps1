@@ -1,4 +1,4 @@
-param([switch]$Release,[string]$Version="1.2.0",[int]$VersionCode=1002000)
+param([switch]$Release,[string]$Version="1.3.0",[int]$VersionCode=1003000)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"

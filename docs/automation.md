@@ -135,6 +135,14 @@ For example, ask: “Save this as check_display.star for reuse,” then in a lat
 
 **Disconnect folder** disables exports and library access without deleting files. Local history remains encrypted; workspace logs, programs, inputs and results are ordinary readable files. Do not store credentials in reusable programs or input data.
 
+## Screen observation and follow-up questions
+
+Both connections use the Responses API. The planner receives screen bounds and visible accessibility nodes. With fewer than three labeled nodes, 350 collected nodes, a SurfaceView or a TextureView, the host requests a screenshot automatically. Otherwise the planner can return `inspect_screen` to request an image on its next step. An image observation or failed capture omits that action from the schema. Visible password nodes suppress screenshot capture and their values are omitted. If capture fails and no nodes are available, the Goal pauses. The sandbox never receives image bytes.
+
+The top-level `ask_user` action puts one question in `text` (up to 500 characters). A pending question pauses the Goal and invalidates the previous generation. Replies are limited to 2,000 characters. The current question and draft are shared between the app and menu. Sending a reply adds one `user_answer` event to the planner history and resumes with a fresh observation. Stop discards the pending reply. Neither action is allowed in a macro.
+
+For the optional live vision test, run `scripts/test-device.ps1 -PrepareVisionGoal` and open the test Activity with `adb shell am start -n dev.androiduse.tests/dev.androiduse.AutomationFixture --ez vision true`. Start the Goal in the floating menu. The number 47 is drawn on a canvas and absent from accessibility text. Answer 5 when asked. The expected result is `PASS: 52`. Restore the original draft with `scripts/test-device.ps1 -RestoreGoal`.
+
 ## Build and validation
 
 `security/go.lock.json` records exact module versions, upstream publication times, archive/module SHA-256 hashes and Go checksum-database records. The pinned Go SDK is covered by `security/dependencies.lock.json`. Downloads require the existing seven-day cooldown and advisory checks. Go builds use a local file proxy, a local-only toolchain and disabled VCS resolution. SDK/NDK packages must already be installed. The Go SDK archive remains unchanged. A repository-pinned source patch corrects two pointer format specifiers in the Android cgo thread local storage diagnostic. The patch manifest and the complete source file before/after application have SHA-256 pins; unexpected source, context or output fails the build. The C/C++ high-severity gate remains enabled. Third-party notices are included in the app.

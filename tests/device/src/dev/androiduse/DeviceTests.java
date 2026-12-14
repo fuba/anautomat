@@ -35,8 +35,8 @@ public final class DeviceTests extends Instrumentation {
   if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("same-signer.apk")){
    File fixture=new File(getTargetContext().getCacheDir(),"test-update.apk");
    try{try(InputStream in=getContext().getAssets().open("same-signer.apk");OutputStream out=new FileOutputStream(fixture)){in.transferTo(out);}
-    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.2.1");
-    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.2.1/"+asset.getString("name"));}
+    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.3.1");
+    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.3.1/"+asset.getString("name"));}
     updates.verifyPackage(fixture,new UpdatePolicy(metadata));
     boolean rejectedVersion=false;try{updates.verifyPackage(fixture,latest);}catch(SecurityException expected){rejectedVersion=true;}if(!rejectedVersion)throw new AssertionError("Wrong APK version accepted");
     android.content.pm.PackageInfo apk=getTargetContext().getPackageManager().getPackageArchiveInfo(fixture.getAbsolutePath(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
@@ -49,6 +49,7 @@ public final class DeviceTests extends Instrumentation {
   }
   try{getTargetContext().getContentResolver().openFileDescriptor(android.net.Uri.parse("content://dev.androiduse.updates/other.apk"),"r");throw new AssertionError("Unexpected provider path accepted");}catch(FileNotFoundException expected){}
   try{getTargetContext().getContentResolver().openFileDescriptor(android.net.Uri.parse("content://dev.androiduse.updates/anautomat.apk"),"w");throw new AssertionError("Writable update provider accepted");}catch(FileNotFoundException expected){}
+  verifyApiMode();
   android.app.Activity activity=startActivitySync(new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
   runOnMainSync(()->{
    String saved=GoalSettings.goal(getTargetContext());android.widget.LinearLayout holder=new android.widget.LinearLayout(activity);
@@ -86,12 +87,91 @@ public final class DeviceTests extends Instrumentation {
    RetryService manuallyPaused=new RetryService();manuallyPaused.attach(getTargetContext());retryService[1]=manuallyPaused;manuallyPaused.running=true;manuallyPaused.generation=50;manuallyPaused.inferenceFailed(failure,50);manuallyPaused.pauseGoal("Manual pause");
    service.resumeGoal();int resumed=service.generation;service.inferenceFailed(failure,20);if(!service.running||service.paused||service.generation!=resumed||service.retries.attempts()!=0)throw new AssertionError("Resume or stale failure guard failed");
   });
+  runOnMainSync(()->verifyReply((MainActivity)activity));
+  runOnMainSync(()->{
+   MainActivity main=(MainActivity)activity;
+   main.connection.keyDialog();main.goalControls.refresh();
+   android.app.AlertDialog dialog=main.connection.keyPrompt;
+   if(dialog==null||(dialog.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)==0||main.goalControls.primary.isEnabled())throw new AssertionError("Key entry not protected");
+   dialog.dismiss();
+  });
+  waitForIdleSync();
+  if(Connections.get(activity).editing)throw new AssertionError("Key entry blocked the app after cancel");
   android.os.SystemClock.sleep(5000);
   runOnMainSync(()->{RetryService service=retryService[0];try{if(service.observations!=1||retryService[1].observations!=0)throw new AssertionError("Cancelled retry replayed after pause or resume");}finally{service.running=false;service.handler.removeCallbacksAndMessages(null);if(service.planner!=null)service.planner.cancel();retryService[1].handler.removeCallbacksAndMessages(null);}});
   WorkspaceDeviceTests.run(getTargetContext());
-  result.putString("stream","PASS: Android Keystore encryption, restart read, tamper rejection, deletion; live bidirectional GOAL sync and default 100 steps; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
+  result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and default 100 steps; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
  }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(1,result);}finally{store.clear();}}
- static final class RetryService extends AgentService {
+ void verifyApiMode()throws Exception{
+  String file="test-openai.enc",key="local-test-only-"+java.util.UUID.randomUUID();
+  Connections api=new Connections(getTargetContext(),file);
+  String previous=api.chat.model();
+  try{
+   api.configure(key,"gpt-4.1-mini");
+   api.selectModel("gpt-4.1");
+   Connections reopened=new Connections(getTargetContext(),file);
+   if(!reopened.apiSelected()||!reopened.apiToken().equals(key)||!reopened.model().equals("gpt-4.1")||reopened.models().length()!=2)throw new AssertionError("API config was lost");
+   try(InputStream in=new FileInputStream(new File(getTargetContext().getNoBackupFilesDir(),file))){
+    if(new String(in.readAllBytes(),"ISO-8859-1").contains(key))throw new AssertionError("API credential stored in clear");
+   }
+   DirectPlanner planner=new DirectPlanner(getTargetContext(),new UsageMeter(),reopened);
+   JSONObject source=new JSONObject().put("vision","nodes");
+   JSONObject text=planner.request(source);
+   if(text.toString().contains(key)||text.has("reasoning")||!text.getString("model").equals("gpt-4.1")||text.getJSONArray("input").getJSONObject(0).getJSONArray("content").length()!=1)throw new AssertionError("Unexpected API request");
+   if(!text.getJSONObject("text").getJSONObject("format").getJSONObject("schema").toString().contains("inspect_screen"))throw new AssertionError("Missing vision request");
+   JSONObject vision=planner.request(source.put("vision","image").put("image","cGl4ZWxz"));
+   if(vision.getJSONArray("input").getJSONObject(0).getJSONArray("content").length()!=2||vision.getJSONObject("text").getJSONObject("format").getJSONObject("schema").toString().contains("inspect_screen"))throw new AssertionError("Vision request loop");
+   reopened.select(false);
+   if(!reopened.model().equals(previous))throw new AssertionError("API selection changed ChatGPT");
+   reopened.select(true);reopened.forget();
+   if(new Connections(getTargetContext(),file).hasKey())throw new AssertionError("Forgotten key recovered");
+  }finally{api.store.clear();}
+ }
+ void verifyReply(MainActivity activity){
+  AgentService previous=AgentService.instance;
+  RetryService service=new RetryService();service.attach(getTargetContext());service.running=true;service.goal=GoalSettings.goal(getTargetContext());service.step=9;
+  AgentService.instance=service;
+  try{
+   GoalControls main=activity.goalControls,overlay=new GoalControls(activity,true,()->{});
+   service.executeNow(new JSONObject().put("type","ask_user").put("text","What should I add?").put("reason","Need addend"),service.generation);
+   main.refresh();overlay.refresh();
+   if(!service.paused||service.pending==null||main.primary.isEnabled()||service.running||!main.question.getText().equals(overlay.question.getText()))throw new AssertionError("Missing pending question");
+   AgentService.Question first=service.pending;
+   service.resumeGoal();if(service.running)throw new AssertionError("Resumed without an answer");
+   main.answer.setText("5");overlay.refresh();
+   if(!overlay.answer.getText().toString().equals("5"))throw new AssertionError("Reply drafts differ");
+   overlay.activate();service.answer(first);
+   if(service.pending!=null||!service.running||service.step!=9||service.history.length()!=2||!service.history.getJSONObject(1).getString("text").equals("5"))throw new AssertionError("Answer lost or repeated");
+   service.ask("Next?");service.answer(first);if(service.running)throw new AssertionError("Stale answer accepted");
+   AgentService.Question second=service.pending;second.draft="cancel";
+   service.stopGoal("Test");service.answer(second);
+   if(service.running||service.pending!=null||service.history.length()!=2)throw new AssertionError("Stopped answer delivered");
+   CaptureService capture=new CaptureService();capture.attach(getTargetContext());capture.running=true;capture.generation=7;
+   capture.capture(7);
+   if(capture.requests!=1||!capture.mode.equals("unavailable")||capture.history.length()!=0)throw new AssertionError("Screenshot failure did not fall back to nodes");
+   capture.mode="";capture.secret=true;capture.wantImage=true;capture.capture(7);
+   if(capture.requests!=1||!capture.mode.equals("unavailable")||capture.data.contains("private text"))throw new AssertionError("Exposed password field");
+   capture.secret=false;capture.empty=true;capture.capture(7);
+   if(!capture.paused||capture.running||capture.requests!=2)throw new AssertionError("Empty screen did not pause");
+  }catch(Exception e){throw new AssertionError(e);}
+  finally{service.handler.removeCallbacksAndMessages(null);AgentService.instance=previous;activity.goalControls.refresh();}
+ }
+ static final class CaptureService extends RetryService {
+  int requests;boolean secret,empty;String mode="",data="";
+  @Override public android.view.accessibility.AccessibilityNodeInfo getRootInActiveWindow(){
+   if(empty)return null;
+   android.view.accessibility.AccessibilityNodeInfo node=android.view.accessibility.AccessibilityNodeInfo.obtain();
+   node.setVisibleToUser(true);node.setPassword(secret);node.setText("private text");return node;
+  }
+  @Override public void takeScreenshot(int display,java.util.concurrent.Executor executor,TakeScreenshotCallback callback){
+   requests++;callback.onFailure(ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR);
+  }
+  @Override void submitObservation(JSONObject request,int id,String vision){
+   if(empty){super.submitObservation(request,id,vision);return;}
+   mode=vision;data=request.toString();
+  }
+ }
+ static class RetryService extends AgentService {
   int observations;
   void attach(android.content.Context context){attachBaseContext(context);}
   @Override void observe(int id){if(running&&generation==id)observations++;}

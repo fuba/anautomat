@@ -21,7 +21,7 @@
  <string name="plan_scope_missing">ChatGPT plan inference permission was not granted. Sign in again and allow access.</string>
  <string name="models_failed">Signed in • Could not load models. Please reload.</string>
  <string name="sign_in_failed">"Sign-in failed: "</string>
- <string name="please_sign_in">Please sign in with ChatGPT</string>
+ <string name="please_sign_in">Sign in with ChatGPT or set an API key</string>
  <string name="sign_in_again">Please sign in with ChatGPT again</string>
  <string name="auth_changed">Authentication state changed</string>
  <string name="no_models">No models are available</string>
@@ -45,7 +45,7 @@
  <string name="stopped">Stopped</string>
  <string name="run_goal">Run goal</string>
  <string name="continue_goal">Continue</string>
- <string name="screen_disclosure">Screenshots and visible text are sent to ChatGPT while a goal runs.</string>
+ <string name="screen_disclosure">OpenAI receives visible UI text, your replies and screenshots when needed.</string>
  <string name="reload">Reload</string>
  <string name="sign_out">Sign out</string>
  <string name="accessibility_settings">Accessibility settings</string>
@@ -86,7 +86,7 @@
  <string name="preparing_action">Preparing action</string>
  <string name="thinking_prefix">"Thinking: "</string>
  <string name="limit_message">Reached the %1$d-step limit. You can continue.</string>
- <string name="observing_step">Step %1$d • Observing screen</string>
+ <string name="observing_step">Step %1$d • Reading UI text</string>
  <string name="usage_tokens">Goal usage: %1$d tokens</string>
  <string name="remaining_tokens">Rate-limit tokens remaining: %1$s</string>
  <string name="http_rate_limit">ChatGPT rate limit reached. Try again later (429)</string>
@@ -94,7 +94,7 @@
  <string name="http_forbidden">Access is not allowed for this account (403)</string>
  <string name="http_failure">OpenAI request failed (%1$d)</string>
  <string name="app_language">App language</string>
- <string name="service_description">Observe the screen and execute your goals. Screenshots and visible text are sent directly to OpenAI only while a goal is running.</string>
+ <string name="service_description">Operate the device while a Goal runs. Visible UI text, replies and screenshots when needed are sent to OpenAI.</string>
     <string name="input_method_requires_13">Terminal input requires Android 13 or later.</string>
     <string name="input_connection_missing">Tap an input field and show its keyboard first.</string>
  <string name="sign_in_complete">Signed in. Returning to anautomat.</string>
@@ -137,4 +137,29 @@
  <string name="workspace_layout">runs/ · Logs, source and results\nmacros/ · Reusable Starlark programs</string>
  <string name="workspace_failed">Workspace failed: </string>
  <string name="workspace_completed">Workspace: </string>
+ <string name="observing_image">Step %1$d • Analyzing screenshot</string>
+ <string name="image_unavailable">Step %1$d • Image unavailable, using UI text</string>
+ <string name="api_configured">API key saved on this device</string>
+ <string name="change_key">Change key</string>
+ <string name="delete_key">Remove key</string>
+ <string name="key_info">Your key is encrypted on this phone. API usage is billed separately. Leave the model blank to load the list.</string>
+ <string name="api_key">OpenAI API key</string>
+ <string name="model_id">Enter model ID</string>
+ <string name="optional_model">Model ID (optional)</string>
+ <string name="choose_model">Choose model</string>
+ <string name="reload_models">Reload models</string>
+ <string name="invalid_key">Check the API key</string>
+ <string name="invalid_model">Check the model ID</string>
+ <string name="save">Save</string>
+ <string name="loading_models">Updating connection…</string>
+ <string name="catalog_failed">Could not load models. Check your connection or enter a model ID.</string>
+ <string name="key_rejected">API key rejected. Check your key (401).</string>
+ <string name="api_forbidden">Check API permissions for this project and model (403).</string>
+ <string name="model_incompatible">Request rejected. Check model access and support for Responses, structured outputs and images.</string>
+ <string name="api_quota">API quota exceeded. Check project billing.</string>
+ <string name="awaiting_answer">Waiting for your answer</string>
+ <string name="answer_hint">Reply without passwords or codes</string>
+ <string name="send_answer">Send answer and resume</string>
+ <string name="answer_sent">Answer sent</string>
+ <string name="no_screen">No accessible screen data or image. Open the target screen and resume.</string>
 </resources>

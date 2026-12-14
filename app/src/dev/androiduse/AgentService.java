@@ -19,27 +19,130 @@ public class AgentService extends AccessibilityService {
  public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);if(instance!=this||floating==null)return;boolean open=floating.panel!=null,concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(concealed)floating.conceal();}
  public void onAccessibilityEvent(AccessibilityEvent e){} public void onInterrupt(){stopGoal(I18n.text(AgentService.this,"interrupted"));}
  public void onDestroy(){if(instance==this){stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
+ static final class Question {
+  final String text;String draft="";
+  Question(String text){this.text=text;}
+ }
+ Question pending;
+ boolean wantImage;
+ void ask(String text){
+  pending=new Question(text);
+  pauseGoal(I18n.text(this,"awaiting_answer"));
+  if(floating!=null)floating.showQuestion();
+ }
+ void answer(Question question){
+  if(!paused||question==null||pending!=question||question.draft.trim().isEmpty()||Connections.get(this).busy())return;
+  try{
+   remember(new JSONObject().put("type","user_answer").put("question",question.text).put("text",question.draft.trim()));
+   question.draft="";pending=null;
+   log(I18n.text(this,"answer_sent"));
+   resumeGoal();
+  }catch(JSONException ignored){log(I18n.text(this,"action_failed"));}
+ }
  LogArchive archive(){return LogArchive.get(this);}
- String usage(){return meter.summary(I18n.text(AgentService.this,"usage_tokens"),I18n.text(AgentService.this,"remaining_tokens"));}
+ String usage(){return meter.hasUsage()?meter.summary(I18n.text(AgentService.this,"usage_tokens"),I18n.text(AgentService.this,"remaining_tokens")):"";}
  void progress(String text){liveText=text;tickerState.update(text,android.os.SystemClock.uptimeMillis(),!appVisible&&(floating==null||floating.panel==null));}
  static void markTickerSeen(){tickerState.update(liveText,android.os.SystemClock.uptimeMillis(),false);if(instance!=null&&instance.floating!=null)instance.floating.ticker.setVisibility(android.view.View.INVISIBLE);}
  void log(String s){progress(s);RunLog.get(this).add(s);status=s+"\n"+status; if(status.length()>7000)status=status.substring(0,7000);}
- public void startGoal(String g){if(g.trim().isEmpty()||running)return;if(!ChatGptAuth.get(this).connected()){log(I18n.text(AgentService.this,"please_sign_in"));return;}if(ChatGptAuth.get(this).model().isEmpty()){log(I18n.text(AgentService.this,"load_models"));return;}GoalSettings.goal(this,g);goal=g;running=true;paused=false;limitReached=false;budget.renew();retries.reset();meter=new UsageMeter();generation++;step=0;planner=new DirectPlanner(this,meter);history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(AgentService.this,"start_prefix")+g);observe(generation);}
- public void stopGoal(String reason){running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
+ public void startGoal(String g){Connections config=Connections.get(this);if(g.trim().isEmpty()||running||pending!=null||config.busy())return;if(!config.connected()){log(I18n.text(AgentService.this,"please_sign_in"));return;}if(config.model().isEmpty()){log(I18n.text(AgentService.this,"load_models"));return;}wantImage=false;GoalSettings.goal(this,g);goal=g;running=true;paused=false;limitReached=false;budget.renew();retries.reset();meter=new UsageMeter();generation++;step=0;planner=new DirectPlanner(this,meter);history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(AgentService.this,"start_prefix")+g);observe(generation);}
+ public void stopGoal(String reason){pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
  public void pauseGoal(String reason){if(!running)return;running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
- public void resumeGoal(){if(!paused)return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
- public void continueGoal(){if(!limitReached)return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"continue_prefix")+goal);observe(generation);}
- void tree(AccessibilityNodeInfo n,JSONArray out,int depth)throws Exception{if(n==null||depth>18||out.length()>=350)return;Rect r=new Rect();n.getBoundsInScreen(r);if(n.isVisibleToUser()){JSONObject o=new JSONObject();o.put("text",n.getText()==null?"":n.getText().toString());o.put("description",n.getContentDescription()==null?"":n.getContentDescription().toString());o.put("hint",n.getHintText()==null?"":n.getHintText().toString());o.put("id",n.getViewIdResourceName()==null?"":n.getViewIdResourceName());o.put("bounds",r.toShortString());o.put("editable",n.isEditable());out.put(o);}for(int i=0;i<n.getChildCount();i++)tree(n.getChild(i),out,depth+1);}
- void observe(int id){if(!running||id!=generation)return;if(floating!=null)floating.conceal();handler.postDelayed(()->capture(id),150);}
- void capture(int id){if(!running||id!=generation){if(floating!=null)floating.reveal();return;}if(budget.exhausted(GoalSettings.limit(this))){if(floating!=null)floating.reveal();stopGoal(I18n.text(AgentService.this,"limit_message",GoalSettings.limit(this)));limitReached=true;return;} takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){public void onFailure(int code){if(floating!=null)floating.reveal();if(!running||id!=generation)return;stopGoal(I18n.text(AgentService.this,"screenshot_failed")+code);}public void onSuccess(ScreenshotResult r){if(!running||id!=generation){r.getHardwareBuffer().close();if(floating!=null)floating.reveal();return;}try{Bitmap raw=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace());Bitmap bitmap=raw.copy(Bitmap.Config.ARGB_8888,false);r.getHardwareBuffer().close();raw.recycle();ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes);JSONObject request=new JSONObject();request.put("goal",goal);request.put("step",step);request.put("history",history);request.put("width",bitmap.getWidth());request.put("height",bitmap.getHeight());bitmap.recycle();request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));JSONArray nodes=new JSONArray();AccessibilityNodeInfo root=getRootInActiveWindow();tree(root,nodes,0);request.put("package",root==null?"":String.valueOf(root.getPackageName()));request.put("nodes",nodes);JSONArray apps=new JSONArray();Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);for(android.content.pm.ResolveInfo a:getPackageManager().queryIntentActivities(launcher,0)){JSONObject o=new JSONObject();o.put("package",a.activityInfo.packageName);o.put("label",a.loadLabel(getPackageManager()));apps.put(o);}request.put("apps",apps);screenWidth=request.getInt("width");screenHeight=request.getInt("height");lastObservation=new JSONObject(request.toString());lastObservation.remove("image");lastObservation.remove("history");request.put("sandbox_state",sandboxState);request.put("workspace_available",!AgentService.this.archive().folder().isEmpty());budget.consume();log(I18n.text(AgentService.this,"observing_step",++step));if(floating!=null)floating.reveal();DirectPlanner current=planner;new Thread(()->send(request,id,current)).start();}catch(Exception e){if(floating!=null)floating.reveal();stopGoal(I18n.text(AgentService.this,"observe_failed")+e.getMessage());}}});}
- void send(JSONObject request,int id,DirectPlanner current){if(current==null)return;try{JSONObject action=current.next(request,(kind,text)->handler.post(()->{if(!running||generation!=id)return;if(kind.equals("summary_done")){if(!text.trim().isEmpty())log(I18n.text(AgentService.this,"thinking_prefix")+text);}else if(kind.equals("phase")){log(I18n.text(AgentService.this,text));}else if(android.os.SystemClock.uptimeMillis()-lastProgress>500){progress(I18n.text(AgentService.this,"thinking_prefix")+text);lastProgress=android.os.SystemClock.uptimeMillis();}}));handler.post(()->{if(running&&generation==id){retries.reset();execute(action,id);}});}catch(Exception e){handler.post(()->{if(running&&generation==id)inferenceFailed(e,id);});}}
- void inferenceFailed(Exception error,int id){if(!running||generation!=id)return;String reason=I18n.text(this,"inference_failed")+ChatGptAuth.safeError(error);long delay=retries.nextDelay(error);if(delay>=0&&!budget.exhausted(GoalSettings.limit(this))){log(reason+"\n"+I18n.text(this,"retry_inference",retries.attempts(),InferenceRetry.MAX_RETRIES,(int)((delay+999)/1000)));handler.postDelayed(()->{if(running&&generation==id)observe(id);},delay);}else{pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));if(floating!=null)floating.reveal();}}
+ public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
+ public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"continue_prefix")+goal);observe(generation);}
+ void tree(AccessibilityNodeInfo n,JSONArray out,int depth)throws Exception{
+  if(n==null||depth>18||out.length()>=350)return;
+  if(n.isVisibleToUser()){
+   Rect r=new Rect();n.getBoundsInScreen(r);JSONObject o=new JSONObject();
+   if(n.isPassword())o.put("password",true);
+   else{
+    o.put("text",n.getText()==null?"":n.getText().toString());
+    o.put("description",n.getContentDescription()==null?"":n.getContentDescription().toString());
+    o.put("hint",n.getHintText()==null?"":n.getHintText().toString());
+   }
+   String cls=String.valueOf(n.getClassName());
+   if(cls.endsWith("SurfaceView")||cls.endsWith("TextureView"))o.put("visual",true);
+   o.put("id",n.getViewIdResourceName()==null?"":n.getViewIdResourceName());
+   o.put("bounds",r.toShortString());o.put("editable",n.isEditable());o.put("clickable",n.isClickable());out.put(o);
+  }
+  for(int i=0;i<n.getChildCount()&&out.length()<350;i++)tree(n.getChild(i),out,depth+1);
+ }
+ void observe(int id){
+  if(!running||id!=generation)return;
+  if(floating!=null)floating.conceal();
+  handler.postDelayed(()->capture(id),150);
+ }
+ void capture(int id){
+  if(!running||id!=generation)return;
+  if(budget.exhausted(GoalSettings.limit(this))){
+   if(floating!=null)floating.reveal();
+   stopGoal(I18n.text(this,"limit_message",GoalSettings.limit(this)));limitReached=true;return;
+  }
+  try{
+   Point size=new Point();
+   getSystemService(android.hardware.display.DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size);
+   JSONObject request=new JSONObject().put("goal",goal).put("step",step).put("width",size.x).put("height",size.y);
+   JSONArray nodes=new JSONArray();AccessibilityNodeInfo root=getRootInActiveWindow();tree(root,nodes,0);
+   request.put("package",root==null?"":String.valueOf(root.getPackageName())).put("nodes",nodes);
+   boolean password=false;
+   for(int i=0;i<nodes.length();i++)if(nodes.getJSONObject(i).optBoolean("password"))password=true;
+   if(password||!Observation.needsImage(nodes,wantImage)){
+    submitObservation(request,id,password?"unavailable":"nodes");return;
+   }
+   try{captureImage(request,id);}catch(RuntimeException unavailable){submitObservation(request,id,"unavailable");}
+  }catch(Exception e){automationFailed(I18n.text(this,"observe_failed")+e.getMessage(),id);}
+ }
+ void captureImage(JSONObject request,int id){
+  if(floating!=null)floating.bubble.setVisibility(View.INVISIBLE);
+  takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
+   public void onFailure(int code){submitObservation(request,id,"unavailable");}
+   public void onSuccess(ScreenshotResult r){
+    Bitmap raw=null,bitmap=null;
+    try{
+     if(!running||id!=generation)return;
+     raw=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace());
+     bitmap=raw.copy(Bitmap.Config.ARGB_8888,false);
+     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+     if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException();
+     request.put("width",bitmap.getWidth()).put("height",bitmap.getHeight());
+     request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
+    }catch(Exception e){request.remove("image");}
+    finally{r.getHardwareBuffer().close();if(raw!=null)raw.recycle();if(bitmap!=null)bitmap.recycle();}
+    submitObservation(request,id,request.has("image")?"image":"unavailable");
+   }
+  });
+ }
+ void submitObservation(JSONObject request,int id,String vision){
+  if(!running||id!=generation)return;
+  if(floating!=null)floating.reveal();
+  if("unavailable".equals(vision)&&request.optJSONArray("nodes").length()==0){
+   automationFailed(I18n.text(this,"no_screen"),id);return;
+  }
+  try{
+   JSONArray apps=new JSONArray();Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+   for(android.content.pm.ResolveInfo a:getPackageManager().queryIntentActivities(launcher,0)){
+    apps.put(new JSONObject().put("package",a.activityInfo.packageName).put("label",a.loadLabel(getPackageManager())));
+   }
+   request.put("apps",apps).put("vision",vision);
+   screenWidth=request.getInt("width");screenHeight=request.getInt("height");
+   lastObservation=new JSONObject();
+   for(java.util.Iterator<String> it=request.keys();it.hasNext();){
+    String key=it.next();if(!key.equals("image"))lastObservation.put(key,request.get(key));
+   }
+   request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",!archive().folder().isEmpty());
+   budget.consume();log(I18n.text(this,vision.equals("image")?"observing_image":vision.equals("nodes")?"observing_step":"image_unavailable",++step));
+   DirectPlanner current=planner;new Thread(()->send(request,id,current)).start();
+  }catch(Exception e){automationFailed(I18n.text(this,"observe_failed")+e.getMessage(),id);}
+ }
+ void send(JSONObject request,int id,DirectPlanner current){if(current==null)return;try{JSONObject action=current.next(request,(kind,text)->handler.post(()->{if(!running||generation!=id)return;if(kind.equals("summary_done")){if(!text.trim().isEmpty())log(I18n.text(AgentService.this,"thinking_prefix")+text);}else if(kind.equals("phase")){log(I18n.text(AgentService.this,text));}else if(android.os.SystemClock.uptimeMillis()-lastProgress>500){progress(I18n.text(AgentService.this,"thinking_prefix")+text);lastProgress=android.os.SystemClock.uptimeMillis();}}));handler.post(()->{if(running&&generation==id){wantImage=false;retries.reset();execute(action,id);}});}catch(Exception e){handler.post(()->{if(running&&generation==id)inferenceFailed(e,id);});}}
+ void inferenceFailed(Exception error,int id){if(!running||generation!=id)return;String reason=I18n.text(this,"inference_failed")+Connections.get(this).message(error,planner!=null&&planner.api);long delay=retries.nextDelay(error);if(delay>=0&&!budget.exhausted(GoalSettings.limit(this))){log(reason+"\n"+I18n.text(this,"retry_inference",retries.attempts(),InferenceRetry.MAX_RETRIES,(int)((delay+999)/1000)));handler.postDelayed(()->{if(running&&generation==id)observe(id);},delay);}else{pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));if(floating!=null)floating.reveal();}}
  void execute(JSONObject a,int id){if(!running||id!=generation)return;if(floating!=null)floating.conceal();handler.postDelayed(()->executeNow(a,id),150);}
  void remember(JSONObject event){history.put(event);while(history.length()>40||(history.length()>1&&history.toString().length()>262144))history.remove(0);}
  void logSource(String code){for(int offset=0;offset<code.length();offset+=7000)RunLog.get(this).add("Starlark "+(offset/7000+1)+"/"+((code.length()+6999)/7000)+"\n"+code.substring(offset,Math.min(code.length(),offset+7000)));}
  void executeNow(JSONObject a,int id){
   if(!running||id!=generation){if(floating!=null)floating.reveal();return;}
   try{String type=a.getString("type");log(type+" • "+a.optString("reason"));remember(a);
+   if(type.equals("ask_user")){ask(a.getString("text"));return;}
+   if(type.equals("inspect_screen")){wantImage=true;observe(id);return;}
    if(type.equals("done")||type.equals("blocked")){if(floating!=null)floating.reveal();stopGoal(I18n.text(this,type.equals("done")?"completed_prefix":"blocked_prefix")+a.optString("reason"));return;}
    if(type.equals("run_code")){runCode(a,id);return;}
    if(type.equals("list_macros")||type.equals("read_macro")||type.equals("save_macro")){workspace(a,id);return;}
