@@ -56,6 +56,18 @@ When the model needs a preference or missing detail, the Goal pauses and shows a
 
 Release APKs use a persistent release signing certificate. Development APKs use a separate debug certificate and cannot be updated in place to the release build. The application ID remains `dev.androiduse` for compatibility with the prototype's data and settings.
 
+### Transparent pages
+
+Open the floating menu over the target app. Try one of these Goals.
+
+- “Translate the visible instructions into Japanese. Put the captions over the English text and let my touches pass through.”
+- “Put a Check button near my right thumb. Each press should tap the visible Verify button once.”
+- “Show a compact video player over the bottom left of this screen. I will pick a local file.”
+
+The model creates an HTML/CSS page and chooses the initial touch mode. The Goal ends when the page opens. A **filled hand** means the page receives input across the screen. Tap the hand to let touches reach the app below, including underneath captions. Use **×** to dismiss the page. Both controls belong to Android host code and stay outside the document. For media pages, tap the paperclip to choose a local audio or video file and press Play.
+
+Translations are snapshots. Re-run the Goal when the text changes. Controller bindings use fixed screen positions, so check the layout before pressing. Changing the focused app, locking the device, changing the display configuration or starting a new Goal closes the page. [Page format and limitations](docs/automation.md#transparent-pages)
+
 ### Updates on the phone
 
 From v0.1.10, the app checks this repository's latest stable GitHub Release approximately every six hours and when opened after that interval. Android battery and background restrictions can delay checks. The Updates card has an automatic-check switch and a manual check button. Allow notifications to receive a one-time notification for each new version.

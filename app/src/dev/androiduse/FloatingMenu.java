@@ -17,6 +17,9 @@ final class FloatingMenu {
   surface=new ScrollView(service);surface.setBackground(Ui.shape(service,0xfaffffff,28,true));surface.setClipToOutline(true);surface.setVerticalScrollBarEnabled(false);surface.addView(panel);surface.setElevation(dp(12));int maxHeight=wm.getCurrentWindowMetrics().getBounds().height()-dp(120);panel.measure(View.MeasureSpec.makeMeasureSpec(Math.min(dp(340),wm.getCurrentWindowMetrics().getBounds().width()-dp(24)),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
   WindowManager.LayoutParams p=new WindowManager.LayoutParams(Math.min(dp(340),wm.getCurrentWindowMetrics().getBounds().width()-dp(24)),Math.min(panel.getMeasuredHeight(),maxHeight),WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);p.gravity=Gravity.CENTER;p.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;wm.addView(surface,p);
  }
+ void raiseBubble(){
+  wm.removeViewImmediate(bubble);wm.addView(bubble,bubbleParams);
+ }
  void showQuestion(){
   reveal();
   if(panel==null){if(!AgentService.appVisible)open();}

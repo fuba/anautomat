@@ -16,9 +16,12 @@ public class AgentService extends AccessibilityService {
  SandboxClient sandbox;MacroExecution macro;String sandboxTrace="",macroTrace="";JSONObject sandboxState=new JSONObject(),lastObservation=new JSONObject();int screenWidth,screenHeight;
  Handler handler=new Handler(); volatile boolean running=false;boolean paused=false,limitReached=false; final StepBudget budget=new StepBudget();final InferenceRetry retries=new InferenceRetry(); volatile int generation=0;int step=0; String goal=""; JSONArray history=new JSONArray(); FloatingMenu floating; UsageMeter meter=new UsageMeter(); DirectPlanner planner;
  protected void onServiceConnected(){tickerState.update(liveText,android.os.SystemClock.uptimeMillis(),false);instance=this;status=I18n.text(AgentService.this,"accessibility_connected");if(floating==null)floating=new FloatingMenu(this);}
- public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);if(instance!=this||floating==null)return;boolean open=floating.panel!=null,concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(concealed)floating.conceal();}
- public void onAccessibilityEvent(AccessibilityEvent e){} public void onInterrupt(){stopGoal(I18n.text(AgentService.this,"interrupted"));}
- public void onDestroy(){if(instance==this){stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
+ public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(concealed)floating.conceal();}
+ WebOverlay web;
+ void closeWeb(){if(web!=null)web.close();}
+ public void onAccessibilityEvent(AccessibilityEvent e){if(web!=null&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)web.changed();}
+ public void onInterrupt(){closeWeb();stopGoal(I18n.text(AgentService.this,"interrupted"));}
+ public void onDestroy(){closeWeb();if(instance==this){stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
  static final class Question {
   final String text;String draft="";
   Question(String text){this.text=text;}
@@ -53,7 +56,7 @@ public class AgentService extends AccessibilityService {
    if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
-  wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
+  closeWeb();wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
   history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(this,"start_prefix")+g);observe(generation);
  }
  public void stopGoal(String reason){pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
@@ -92,7 +95,11 @@ public class AgentService extends AccessibilityService {
    Point size=new Point();
    getSystemService(android.hardware.display.DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size);
    JSONObject request=new JSONObject().put("goal",goal).put("step",step).put("width",size.x).put("height",size.y);
-   JSONArray nodes=new JSONArray();AccessibilityNodeInfo root=getRootInActiveWindow();tree(root,nodes,0);
+   JSONArray nodes=new JSONArray();AccessibilityNodeInfo root=getRootInActiveWindow();
+   if(root==null&&instance==this){
+    for(AccessibilityWindowInfo w:getWindows())if(w.isFocused()&&w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION){root=w.getRoot();break;}
+   }
+   tree(root,nodes,0);
    request.put("package",root==null?"":String.valueOf(root.getPackageName())).put("nodes",nodes);
    boolean password=false;
    for(int i=0;i<nodes.length();i++)if(nodes.getJSONObject(i).optBoolean("password"))password=true;
@@ -151,7 +158,19 @@ public class AgentService extends AccessibilityService {
  void logSource(String code){for(int offset=0;offset<code.length();offset+=7000)RunLog.get(this).add("Starlark "+(offset/7000+1)+"/"+((code.length()+6999)/7000)+"\n"+code.substring(offset,Math.min(code.length(),offset+7000)));}
  void executeNow(JSONObject a,int id){
   if(!running||id!=generation){if(floating!=null)floating.reveal();return;}
-  try{String type=a.getString("type");log(type+" • "+a.optString("reason"));remember(a);
+  try{String type=a.getString("type");
+   if(type.equals("show_overlay")){
+    OverlayPlan plan=new OverlayPlan(a,screenWidth,screenHeight);
+    if(!plan.pkg.equals(lastObservation.optString("package")))throw new IOException("Overlay target changed");
+    JSONArray observed=lastObservation.getJSONArray("nodes");
+    for(int i=0;i<observed.length();i++)if(observed.getJSONObject(i).optBoolean("password"))throw new IOException("Cannot overlay a password screen");
+    if(floating!=null){floating.reveal();floating.close();}
+    closeWeb();
+    try{web=new WebOverlay(this,plan);web.show();}
+    catch(Exception e){closeWeb();automationFailed(I18n.text(this,"overlay_failed"),id);return;}
+    stopGoal(I18n.text(this,"overlay_shown"));return;
+   }
+   log(type+" • "+a.optString("reason"));remember(a);
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
    if(type.equals("inspect_screen")){wantImage=true;observe(id);return;}
    if(type.equals("done")||type.equals("blocked")){if(floating!=null)floating.reveal();stopGoal(I18n.text(this,type.equals("done")?"completed_prefix":"blocked_prefix")+a.optString("reason"));return;}

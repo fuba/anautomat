@@ -2,6 +2,16 @@
 
 anautomat writes short Starlark programs on the Android device and executes batches of device operations without a model request between each operation. The APK contains the interpreter; no PC bridge, on-device compiler or runtime download is needed.
 
+## Transparent pages
+
+`show_overlay` is a terminal action. It takes the exact observed `package`, a `reason`, an `html` fragment of up to 24,000 characters and a `mode` of `pass_through` or `interactive`. The page uses the system WebView with a transparent background. Position elements with CSS viewport units. Reserve the upper right for the native controls. The model has no handle to those controls. No further inference runs while a page is displayed.
+
+Pass-through routes touches to the app below the entire document. Interactive mode captures touches across the page, including transparent regions. Use an anchor such as `<a href="anautomat:1">Check</a>` with the corresponding 1-based entry in `actions`. Each binding performs one tap or swipe in original screen pixels. Up to 12 bindings are allowed. A fresh touch release and gesture-driven main-frame navigation are required. Omit bindings with `actions: null` for captions. Bindings cannot launch apps, enter text, execute code or run a batch. They are unsuitable for simultaneous touches, sustained joystick input or automatic repeats.
+
+Use `<video controls playsinline src="/media"></video>` or `<audio controls src="/media"></audio>`. Select a local file using the paperclip. Each page has one media slot. The file must be seekable with a known length and a supported WebView codec. Close the page to stop playback and release the descriptor. Remote URLs, scripts, forms and external navigation are unsupported.
+
+For a dedicated test emulator, run `./scripts/test-device.ps1 -PrepareOverlayGoal` or `-PrepareTranslationGoal`, reconnect accessibility if needed, open the test activity with `adb shell am start -n dev.androiduse.tests/dev.androiduse.AutomationFixture --ez vision true`, and press Play from the floating menu. These opt-in tests use the selected model. Verify that the Check link activates Verify, that the hand changes touch routing, and that × removes the page. Restore the previous draft with `./scripts/test-device.ps1 -RestoreGoal` between tests.
+
 ## Program
 
 `run_code` takes a Starlark file in `code` and an optional JSON object encoded as a string in `input`. Define `main()` and return a JSON-compatible value. Use ordinary Starlark indentation, functions, loops, comprehensions, strings, lists and dictionaries.

@@ -162,4 +162,11 @@
  <string name="send_answer">回答を送信して再開</string>
  <string name="answer_sent">回答を送信しました</string>
  <string name="no_screen">画面の情報と画像を取得できません。対象画面を開いて再開してください。</string>
+ <string name="overlay_touch">ページを操作する</string>
+ <string name="overlay_pass">下のアプリを操作する</string>
+ <string name="overlay_close">ページを閉じる</string>
+ <string name="overlay_media">音声・動画ファイルを選択</string>
+ <string name="overlay_media_error">このファイルを開けません</string>
+ <string name="overlay_failed">ページを表示できません。対象アプリと WebView を確認してください。</string>
+ <string name="overlay_shown">オーバーレイを表示しました</string>
 </resources>

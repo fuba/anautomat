@@ -162,4 +162,11 @@
  <string name="send_answer">Send answer and resume</string>
  <string name="answer_sent">Answer sent</string>
  <string name="no_screen">No accessible screen data or image. Open the target screen and resume.</string>
+ <string name="overlay_touch">Enable page touches</string>
+ <string name="overlay_pass">Pass touches through to the app</string>
+ <string name="overlay_close">Close page</string>
+ <string name="overlay_media">Choose audio or video</string>
+ <string name="overlay_media_error">Could not open this media file</string>
+ <string name="overlay_failed">Cannot display the page. Check the target app and WebView.</string>
+ <string name="overlay_shown">Overlay ready</string>
 </resources>

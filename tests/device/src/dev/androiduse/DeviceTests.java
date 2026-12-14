@@ -35,8 +35,8 @@ public final class DeviceTests extends Instrumentation {
   if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("same-signer.apk")){
    File fixture=new File(getTargetContext().getCacheDir(),"test-update.apk");
    try{try(InputStream in=getContext().getAssets().open("same-signer.apk");OutputStream out=new FileOutputStream(fixture)){in.transferTo(out);}
-    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.3.2");
-    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.3.2/"+asset.getString("name"));}
+    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.4.1");
+    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.4.1/"+asset.getString("name"));}
     updates.verifyPackage(fixture,new UpdatePolicy(metadata));
     boolean rejectedVersion=false;try{updates.verifyPackage(fixture,latest);}catch(SecurityException expected){rejectedVersion=true;}if(!rejectedVersion)throw new AssertionError("Wrong APK version accepted");
     android.content.pm.PackageInfo apk=getTargetContext().getPackageManager().getPackageArchiveInfo(fixture.getAbsolutePath(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
@@ -50,6 +50,7 @@ public final class DeviceTests extends Instrumentation {
   try{getTargetContext().getContentResolver().openFileDescriptor(android.net.Uri.parse("content://dev.androiduse.updates/other.apk"),"r");throw new AssertionError("Unexpected provider path accepted");}catch(FileNotFoundException expected){}
   try{getTargetContext().getContentResolver().openFileDescriptor(android.net.Uri.parse("content://dev.androiduse.updates/anautomat.apk"),"w");throw new AssertionError("Writable update provider accepted");}catch(FileNotFoundException expected){}
   verifyApiMode();
+  verifyOverlay();
   android.app.Activity activity=startActivitySync(new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
   runOnMainSync(()->{
    String saved=GoalSettings.goal(getTargetContext());android.widget.LinearLayout holder=new android.widget.LinearLayout(activity);
@@ -102,6 +103,19 @@ public final class DeviceTests extends Instrumentation {
   WorkspaceDeviceTests.run(getTargetContext());
   result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and default 100 steps; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
  }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(1,result);}finally{store.clear();}}
+ void verifyOverlay()throws Exception{
+  JSONObject page=new JSONObject().put("type","show_overlay").put("reason","Test").put("mode","interactive").put("package","dev.androiduse.tests")
+    .put("html","<a href=\"anautomat:1\">Go</a>").put("actions",new org.json.JSONArray().put(new JSONObject().put("type","tap").put("x",10).put("y",20).put("reason","Go")));
+  for(boolean enabled:new boolean[]{true,false}){
+   JSONObject schema=DirectPlanner.schema(enabled);
+   JSONObject fields=schema.getJSONObject("properties");
+   if(!fields.getJSONObject("type").getJSONArray("enum").toString().contains("show_overlay")||!fields.has("html")||!fields.has("mode"))throw new AssertionError("Missing overlay schema");
+  }
+  OverlayPlan plan=new OverlayPlan(Protocol.validateAction(page,100,100),100,100);
+  if(!plan.interactive||plan.media||plan.binding("anautomat:1")==null||plan.binding("anautomat:2")!=null||!plan.document(false).contains("default-src 'none'"))throw new AssertionError("Invalid overlay policy");
+  android.content.pm.ActivityInfo picker=getTargetContext().getPackageManager().getActivityInfo(new android.content.ComponentName(getTargetContext(),OverlayMedia.class),0);
+  if(picker.exported)throw new AssertionError("Exposed media picker");
+ }
  void verifyApiMode()throws Exception{
   String file="test-openai.enc",key="local-test-only-"+java.util.UUID.randomUUID();
   Connections api=new Connections(getTargetContext(),file);

@@ -32,6 +32,23 @@ public final class ProtocolTest {
   check(UpdatePolicy.trusted(UpdatePolicy.API));check(UpdatePolicy.trusted("https://release-assets.githubusercontent.com/a?token=example"));
  }
  public static void main(String[] args)throws Exception{
+  JSONObject overlay=new JSONObject().put("type","show_overlay").put("package","dev.androiduse.tests").put("reason","Caption").put("mode","pass_through").put("html","<div>Translate</div>");
+  check(Protocol.validateAction(overlay,900,1600)==overlay);
+  for(String html:new String[]{"","<script>1</script>","<input>","<MeTa http-equiv=refresh>","<iframe>","<audio autoplay>","<img src='https://example.org'>","x".repeat(24001)})
+   reject(()->Protocol.validateAction(new JSONObject(overlay.toString()).put("html",html),900,1600));
+  for(String target:new String[]{"dev.androiduse","com.android.systemui","com.android.permissioncontroller","com.android.settings","bad target"})
+   reject(()->Protocol.validateAction(new JSONObject(overlay.toString()).put("package",target),900,1600));
+  JSONObject press=new JSONObject().put("type","tap").put("x",100).put("y",230).put("reason","Press");
+  overlay.put("actions",new JSONArray().put(press));
+  reject(()->Protocol.validateAction(overlay,900,1600));
+  overlay.put("mode","interactive").put("html","<a style='display:flex;justify-content:center' href='anautomat:1'>Test</a><video controls src='/media'></video>");
+  OverlayPlan page=new OverlayPlan(overlay,900,1600);
+  check(page.media&&page.interactive&&page.binding("anautomat:1").getInt("x")==100);
+  for(String ref:new String[]{"anautomat:0","anautomat:2","anautomat:1?x=4","anautomat:1#x","https://overlay.invalid/","anautomat:9999999999"})check(page.binding(ref)==null);
+  press.put("x",900);
+  reject(()->Protocol.validateAction(overlay,900,1600));
+  press.put("x",30).put("type","home");
+  reject(()->Protocol.validateAction(overlay,900,1600));
   updatePolicyTests();
   JSONArray catalog=ModelCatalog.parse(new JSONObject().put("data",new JSONArray()
     .put(new JSONObject().put("id","gpt-4.1-mini")).put(new JSONObject().put("id","gpt-4o-audio-preview"))
