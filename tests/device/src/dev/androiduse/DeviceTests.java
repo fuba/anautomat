@@ -7,8 +7,14 @@ import org.json.JSONObject;
 
 /** Uses a separate test record, never the user's ChatGPT credentials. */
 public final class DeviceTests extends Instrumentation {
- public void onCreate(Bundle b){super.onCreate(b);start();}
+ boolean preview;
+ public void onCreate(Bundle b){super.onCreate(b);preview=b!=null&&"true".equals(b.getString("preview"));start();}
  public void onStart(){Bundle result=new Bundle();SecureStore store=new SecureStore(getTargetContext(),"test-credentials.enc");try{
+  if(preview){
+   MainActivity main=(MainActivity)startActivitySync(new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+   waitForIdleSync();android.os.SystemClock.sleep(800);verifyChat(main);
+   result.putString("stream","PASS: run chat preview\n");finish(-1,result);return;
+  }
   for(boolean enabled:new boolean[]{true,false}){
    JSONObject schema=PlannerAction.schema(enabled,true);
    schemaContract(schema);
@@ -41,8 +47,8 @@ public final class DeviceTests extends Instrumentation {
   if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("same-signer.apk")){
    File fixture=new File(getTargetContext().getCacheDir(),"test-update.apk");
    try{try(InputStream in=getContext().getAssets().open("same-signer.apk");OutputStream out=new FileOutputStream(fixture)){in.transferTo(out);}
-    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.5.1");
-    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.5.1/"+asset.getString("name"));}
+    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.6.1");
+    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.6.1/"+asset.getString("name"));}
     updates.verifyPackage(fixture,new UpdatePolicy(metadata));
     boolean rejectedVersion=false;try{updates.verifyPackage(fixture,latest);}catch(SecurityException expected){rejectedVersion=true;}if(!rejectedVersion)throw new AssertionError("Wrong APK version accepted");
     android.content.pm.PackageInfo apk=getTargetContext().getPackageManager().getPackageArchiveInfo(fixture.getAbsolutePath(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
@@ -106,6 +112,8 @@ public final class DeviceTests extends Instrumentation {
    RetryService manuallyPaused=new RetryService();manuallyPaused.attach(getTargetContext());retryService[1]=manuallyPaused;manuallyPaused.running=true;manuallyPaused.generation=50;manuallyPaused.inferenceFailed(failure,50);manuallyPaused.pauseGoal("Manual pause");
    service.resumeGoal();int resumed=service.generation;service.inferenceFailed(failure,20);if(!service.running||service.paused||service.generation!=resumed||service.retries.attempts()!=0)throw new AssertionError("Resume or stale failure guard failed");
   });
+  runOnMainSync(()->verifyLayout((MainActivity)activity));
+  verifyChat((MainActivity)activity);
   runOnMainSync(()->verifyReply((MainActivity)activity));
   runOnMainSync(()->{
    MainActivity main=(MainActivity)activity;
@@ -118,8 +126,9 @@ public final class DeviceTests extends Instrumentation {
   if(Connections.get(activity).editing)throw new AssertionError("Key entry blocked the app after cancel");
   android.os.SystemClock.sleep(5000);
   runOnMainSync(()->{RetryService service=retryService[0];try{if(service.observations!=1||retryService[1].observations!=0)throw new AssertionError("Cancelled retry replayed after pause or resume");}finally{service.running=false;service.handler.removeCallbacksAndMessages(null);if(service.planner!=null)service.planner.cancel();retryService[1].handler.removeCallbacksAndMessages(null);}});
+  WorkspaceDeviceTests.journal(this);
   WorkspaceDeviceTests.run(getTargetContext());
-  result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and unlimited steps with optional limits; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
+  result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, compact sidebar swipes, wide split, settings, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and unlimited steps with optional limits; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; encrypted workspace memory, serialized chat, clarification and private reply isolation, restart, isolated run log and source retrieval, SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
  }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(1,result);}finally{store.clear();}}
  void verifyOverlay()throws Exception{
   JSONObject page=new JSONObject().put("type","show_overlay").put("reason","Test").put("mode","interactive").put("package","dev.androiduse.tests")
@@ -168,6 +177,82 @@ public final class DeviceTests extends Instrumentation {
    if(new Connections(getTargetContext(),file).hasKey())throw new AssertionError("Forgotten key recovered");
   }finally{api.store.clear();}
  }
+ // Exercise the real list and composer without starting a planner or recording a user run.
+ void verifyChat(MainActivity a)throws Exception{
+  AgentService previous=AgentService.instance;
+  org.json.JSONArray runs=a.sidebar.runs;
+  String goal="Check the SHA-256 digest of the latest APK.";
+  long now=System.currentTimeMillis();
+  org.json.JSONArray events=new org.json.JSONArray()
+      .put(new JSONObject().put("kind","action").put("text","Found two builds on the release page."))
+      .put(new JSONObject().put("kind","question").put("time",now-120000).put("text","Which build should I verify?"))
+      .put(new JSONObject().put("kind","user").put("time",now-60000).put("text","The arm64 build."));
+  org.json.JSONArray items=new org.json.JSONArray().put(new JSONObject().put("run","preview").put("started_ms",now).put("goal",goal))
+      .put(new JSONObject().put("run","earlier").put("started_ms",now-86400000).put("goal","Compare the release notes."));
+  JSONObject next=new JSONObject().put("kind","question").put("time",now).put("text","I found a local copy in Downloads. Should I check that file?");
+  try{
+   runOnMainSync(()->{
+    RetryService s=new RetryService();s.attach(a);s.goal=GoalSettings.goal(a);s.runId="preview";s.runJob=a.book.jobId();
+    s.conversation=events;s.runStarted=now;s.paused=true;s.step=5;AgentService.instance=s;
+    a.goalControls.refresh();a.sync();a.runPane.runGoal=goal;a.runPane.messages.notifyDataSetChanged();
+    a.sidebar.runs=items;a.sidebar.draw();
+    if(a.runPane.messages.getCount()!=4||!a.goalControls.instruction.isShown())throw new AssertionError("Incorrect active conversation");
+   });
+   waitForIdleSync();
+   runOnMainSync(()->{
+    AgentService s=AgentService.instance;
+    s.pending=new AgentService.Question(next.optString("text"));events.put(next);a.goalControls.refresh();a.sync();
+    if(a.runPane.messages.getCount()!=5||!a.goalControls.answer.isShown()||a.goalControls.instruction.isShown())throw new AssertionError("Question did not switch composer");
+    a.goalControls.answer.setText("Yes, use the copy in Downloads.");
+   });
+   waitForIdleSync();
+   if(preview)android.os.SystemClock.sleep(8000);
+   runOnMainSync(()->{
+    a.goalControls.answer.setText("0123456789".repeat(200));
+    a.settings();a.onBackPressed();
+    if(a.goalControls.answer.length()!=2000||a.runPane.messages.getCount()!=5)throw new AssertionError("Settings lost reply or history");
+   });
+   waitForIdleSync();
+   runOnMainSync(()->{
+    if(a.goalControls.primary.getHeight()<a.dp(44)||a.runPane.chat.getHeight()<=0)throw new AssertionError("Long answer hid controls or chat");
+    a.goalControls.answer.requestFocus();
+    int exact=android.view.View.MeasureSpec.EXACTLY;
+    for(int height:new int[]{190,360,720}){
+     int w=a.dp(360),h=a.dp(height);
+     a.runPane.measure(android.view.View.MeasureSpec.makeMeasureSpec(w,exact),android.view.View.MeasureSpec.makeMeasureSpec(h,exact));
+     a.runPane.layout(0,0,w,h);
+     if(a.runPane.chat.getHeight()<a.dp(36)||a.goalControls.getHeight()>a.runPane.dock.getHeight()+a.dp(2))throw new AssertionError("Composer clipped at "+height+" dp. Controls "+a.goalControls.getHeight()+", dock "+a.runPane.dock.getHeight()+", chat "+a.runPane.chat.getHeight());
+    }
+    a.runPane.requestLayout();
+   });
+  }finally{
+   runOnMainSync(()->{AgentService.instance=previous;a.sidebar.runs=runs;a.goalControls.refresh();a.newRun();a.sidebar.draw();});
+  }
+ }
+ void verifyLayout(MainActivity a){
+  WorkspaceLayout layout=new WorkspaceLayout(a);
+  int exact=android.view.View.MeasureSpec.EXACTLY;
+  int height=android.view.View.MeasureSpec.makeMeasureSpec(a.dp(600),exact);
+  layout.measure(android.view.View.MeasureSpec.makeMeasureSpec(a.dp(360),exact),height);
+  layout.layout(0,0,a.dp(360),a.dp(600));
+  if(layout.wide||layout.sidebar.isShown()||layout.content.getWidth()!=a.dp(360))throw new AssertionError("Compact content size");
+  for(int direction:new int[]{1,-1}){
+   long time=android.os.SystemClock.uptimeMillis();
+   for(int i=0;i<5;i++){
+    int x=direction==1?36+i*55:256-i*55;
+    android.view.MotionEvent event=android.view.MotionEvent.obtain(time,time+60*i,i==0?0:i==4?1:2,a.dp(x),a.dp(320),0);
+    layout.dispatchTouchEvent(event);event.recycle();
+   }
+   if(layout.open()!=(direction==1))throw new AssertionError("Drawer gesture ignored");
+  }
+  layout.measure(android.view.View.MeasureSpec.makeMeasureSpec(a.dp(840),exact),height);
+  layout.layout(0,0,a.dp(840),a.dp(600));
+  if(!layout.wide||layout.sidebar.getRight()!=layout.content.getLeft()||layout.content.getWidth()<a.dp(400))throw new AssertionError("Split view overlap");
+  a.settings();
+  if(!a.inSettings||!a.settingsPage.isShown()||a.runPane.isShown())throw new AssertionError("Settings mixed with conversation");
+  a.onBackPressed();
+  if(a.inSettings||!a.runPane.isShown())throw new AssertionError("Settings back navigation");
+ }
  void verifyReply(MainActivity activity){
   AgentService previous=AgentService.instance;
   RetryService service=new RetryService();service.attach(getTargetContext());service.running=true;service.goal=GoalSettings.goal(getTargetContext());service.step=9;
@@ -177,9 +262,14 @@ public final class DeviceTests extends Instrumentation {
    service.executeNow(new JSONObject().put("type","ask_user").put("text","What should I add?").put("reason","Need addend"),service.generation);
    main.refresh();overlay.refresh();
    if(!service.paused||service.pending==null||main.primary.isEnabled()||service.running||!main.question.getText().equals(overlay.question.getText()))throw new AssertionError("Missing pending question");
+   activity.sidebar.refresh();
+   if(!activity.sidebar.locked||overlay.workspace.jobs.isEnabled())throw new AssertionError("Pending question allowed a workspace switch");
+   try{WorkspaceBook.get(activity).choose(false,0,null);throw new AssertionError("Service allowed a workspace switch while paused");}
+   catch(java.io.IOException expected){}
    AgentService.Question first=service.pending;
    service.resumeGoal();if(service.running)throw new AssertionError("Resumed without an answer");
-   main.answer.setText("5");overlay.refresh();
+   main.saveAnswer.setChecked(false);main.answer.setText("5");overlay.refresh();
+   if(overlay.saveAnswer.isChecked())throw new AssertionError("Answer memory setting did not sync");
    if(!overlay.answer.getText().toString().equals("5"))throw new AssertionError("Reply drafts differ");
    overlay.activate();service.answer(first);
    if(service.pending!=null||!service.running||service.step!=9||service.history.length()!=2||!service.history.getJSONObject(1).getString("text").equals("5"))throw new AssertionError("Answer lost or repeated");

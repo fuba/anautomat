@@ -34,9 +34,9 @@ Macros execute up to 32 validated operations sequentially without a model reques
 
 1. Download **anautomat.apk** from GitHub Releases. Android 11 or later is required.
 2. Install the APK and open anautomat. Android may ask you to allow installation from the browser or file manager.
-3. Open **Accessibility settings** and enable anautomat. On devices that restrict accessibility for sideloaded apps, use **App info → Allow restricted settings**, then return to Accessibility settings.
+3. Open anautomat **Settings**. Tap **Accessibility settings** and enable anautomat. On devices that restrict accessibility for sideloaded apps, use **App info → Allow restricted settings**, then return to Accessibility settings.
 4. Choose **Continue with ChatGPT** and complete sign-in and consent in the system browser. After the app verifies and saves the credentials, it returns to the control center. If your device blocks the automatic return, tap **Open anautomat** on the completion page.
-5. Tap the model below **GOAL** in the app or floating menu. Choose a model, enter a goal and press **▶**.
+5. Choose a model in **Settings → Connection** or in the floating menu. Return to your job, enter a goal and press **▶**.
 
 Execution needs internet access. ChatGPT sign-in requires plan-inference access. Both connection modes run directly on Android without a PC bridge. This independent experimental project is unaffiliated with OpenAI and Google.
 
@@ -72,7 +72,7 @@ Translations are snapshots. Re-run the Goal when the text changes. Controller bi
 
 ### Updates on the phone
 
-From v0.1.10, the app checks this repository's latest stable GitHub Release approximately every six hours and when opened after that interval. Android battery and background restrictions can delay checks. The Updates card has an automatic-check switch and a manual check button. Allow notifications to receive a one-time notification for each new version.
+From v0.1.10, the app checks this repository's latest stable GitHub Release approximately every six hours and when opened after that interval. Android battery and background restrictions can delay checks. The Updates card in **Settings** has an automatic-check switch and a manual check button. Allow notifications to receive a one-time notification for each new version.
 
 Tap **Download**, then **Install**. The first time, Android asks you to allow installation from anautomat; return and tap Install again. Android always asks for installation confirmation. End any active or paused Goal before installing. Updates preserve application data and sign-in. Installing v0.1.10 itself requires downloading the APK once through the link above.
 
@@ -81,10 +81,10 @@ The updater accepts only this repository's stable versioned release assets, boun
 ## Controls
 
 - The translucent circular button stays above other apps while the accessibility service is connected. Drag it to reposition; tap it to open the menu in place.
-- Opening the menu keeps execution running. The control center and floating menu use the same goal-control component: microphone, primary play/pause button, stop, and current status. The primary button starts an idle goal, pauses a running goal, resumes a paused goal, or continues after the step limit. Its tooltip and accessibility label describe the current action.
+- Opening the menu keeps execution running. The app and floating menu share the microphone, play/pause and stop controls. The primary button starts an idle goal, pauses a running goal, resumes a paused goal, or continues after the step limit. Its tooltip and accessibility label describe the current action.
 - The microphone opens Android's speech recognizer. Review the recognized goal before running it. Speech service availability and audio processing depend on the installed provider.
 - **■** ends the current session in either surface. **Open control center** returns to the app. Sign-in cancellation is a separate action in the connection section.
-- Both GOAL fields share a persistent draft and synchronize while typing, including voice input from either surface. During execution, pause, or a step-limit stop, both fields show the active goal and editing/voice input is locked. End the session with **■** before changing the goal.
+- Both GOAL fields share a persistent draft and synchronize while typing, including voice input from either surface. During execution, pause or a step-limit stop, the conversation starts with the active goal and the floating editor locks the goal and voice controls. End the session with **■** before changing the goal.
 - The white orbiting point indicates execution. A small pause badge indicates pause. The bottom ticker shows each new progress message once, for up to eight seconds, when the app and menu are hidden. Swipe it left or right to dismiss that message; streaming appends do not restore a dismissed message. Seen messages stay suppressed across app switches and overlay recreation. Messages received while the app or menu is open are not replayed later. Full history remains in the app log.
 
 Goals have **no step limit by default** in both the app and the floating menu. Each inference can consume tokens and incur API charges. Set a positive **Step limit** to cap requests per run or continuation. Clear the field or enter 0 to restore unlimited steps. Explicit limits survive upgrades. On exhaustion, **▶** continues in either surface. It grants another configured budget while preserving the active goal, action history, cumulative step number, token usage and log file. Execution/continuation state is held in memory and is lost when the service or process stops. Each inference has a 150-second timeout.
@@ -99,15 +99,28 @@ The overlay is hidden briefly during screen capture and input so it does not int
 
 ## Language
 
-English is the default interface language; Japanese translations are included. Android 13 and later expose **App language** in the control center. Earlier versions follow the system locale. Voice-recognition language and planner reasons follow the app locale. Existing goals and historical logs retain their original language.
+English is the default interface language; Japanese translations are included. Android 13 and later expose **App language** in **Settings**. Earlier versions follow the system locale. Voice-recognition language and planner reasons follow the app locale. Existing goals and historical logs retain their original language.
 
 Repository documentation, comments, workflows and release notes are written in English. Japanese is confined to translation resources and escaped localization test data.
 
+## Workspaces, jobs and runs
+
+Open the sidebar with the top-left button or swipe right from near the left edge. Swipe left to close it. At 680 dp of usable width the sidebar stays beside the run. Use **+** beside **Workspace** or **Jobs** to create one. Tap the workspace name to switch. Each job keeps its own GOAL and lists its runs by time and goal.
+
+Select **New run**, edit the GOAL and press **▶**. The conversation shows your goal, action summaries, questions, replies and outcome. Send a follow-up to redirect the current run. A running agent interrupts its pending work and observes again. A paused agent waits for **▶**. Answering a question resumes the run. End the run before switching jobs or workspaces.
+
+Open **Settings** from the sidebar or the top-right button to manage the connection, model, language, execution limits, updates and storage. Back returns to the conversation.
+
+- **Memory** holds shared notes and replies. Leave **Remember in this workspace** checked for reusable answers or clear it before sending a one-time reply. Use **×** beside a saved answer and then **Save** to forget it. Keep secrets out of notes and replies.
+- Select a run to read the conversation. The log button opens the full log and saved Starlark source. **Use this goal** copies the old goal into the editor for review before starting. In the floating menu, **Runs** lists runs across the workspace. A fresh run starts with empty interpreter state and action history.
+- Notes, recent answers and job and workspace names go to the selected OpenAI connection on each step. Older replies, logs and code can be retrieved on demand. Use separate workspaces for unrelated contexts. The selected workspace belongs to the device and persists across connection changes.
+- The initial workspace retains your previous GOAL, on-screen history, chosen folder and macro library. New run records start with this update. Older exported logs stay in place.
+
 ## Logs
 
-The LOG text area supports scrolling, selection and copying. It uses one line break per entry. Auto-scroll follows new entries only when you are already at the bottom. The on-screen history retains up to 500 entries or 150,000 JSON characters and is encrypted in app-private storage.
+The recent log under **Settings → Storage** supports scrolling, selection and copying. It uses one line break per entry. Auto-scroll follows new entries only when you are already at the bottom. The recent log retains up to 500 entries or 150,000 JSON characters and is encrypted in app-private storage.
 
-- Choose a **Workspace folder** to keep each Goal in `runs/<time + summary>/`: compact logs, exact Starlark source, inputs, results and macro execution records. Store reusable programs in `macros/`; ask anautomat to save, list or read one for a later Goal. Existing folder settings and old exports are retained. See [workspace details](docs/automation.md#workspace-and-reusable-macros).
+- Optionally choose an **Export folder** to keep a plain-text copy of each run. Each new workspace gets its own subfolder under `workspaces/<id>/`. Within that folder you will find `runs/<time + summary>/`: compact logs, exact Starlark source, inputs, results and macro execution records. Store reusable programs in `macros/`; ask anautomat to save, list or read one for a later Goal. Existing folder settings and old exports are retained. See [workspace details](docs/automation.md#workspace-and-reusable-macros).
 
 ```
 runs/2026-10-15_16-55-00-123_Open Settings_a1b2c3d4/log.txt
@@ -115,9 +128,9 @@ runs/2026-10-15_16-55-00-123_Open Settings_a1b2c3d4/log.txt
 
 Names use the start time in Japan Standard Time, including milliseconds, followed by the first sentence of the goal shortened to 36 Unicode characters. Forbidden filename characters are removed. This title is a deterministic excerpt, without an additional model call.
 
-New entries, pause, continuation and completion update the same file in the background. The 500-entry UI limit does not truncate the run's exported history. Selecting a folder after a run exports the retained last run; before any run using the new logger, the existing UI history is exported as **Log history**. **Disconnect folder** stops future updates. **Clear log** clears the UI history and leaves existing exports intact. Save errors appear in LOG.
+New entries, pause, continuation and completion update the same file in the background. The 500-entry UI limit does not truncate the run's exported history. Selecting a folder after a run exports the retained last run; before any run using the new logger, the existing UI history is exported as **Log history**. **Disconnect folder** stops future updates. **Clear log** clears the UI history. It leaves saved runs, workspace memory and exports intact. Save errors appear in **Storage**.
 
-Local history and the latest-run recovery copy are encrypted with Android Keystore. Exported files are ordinary text in the folder you choose and may contain goal text and public reasoning summaries. No authentication tokens, raw API responses or private chain-of-thought are logged.
+Local history, run conversations, workspace notes, saved replies, private run archives and the latest-run recovery copy are encrypted with Android Keystore. Exported files are ordinary text in the folder you choose and may contain goal text and public reasoning summaries. No authentication tokens, raw API responses or private chain-of-thought are logged.
 
 ## Data and supported operations
 

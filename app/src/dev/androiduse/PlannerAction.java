@@ -37,7 +37,10 @@ final class PlannerAction {
   java.util.List<String> other=new java.util.ArrayList<>();
   other.add("done");other.add("blocked");
   if(inspect)other.add("inspect_screen");
+  variants.put(action("list_runs","list_answers").put("offset",field("integer")));
+  variants.put(action("read_run").put("run",field("string")).put("offset",field("integer")));
   if(code){
+   variants.put(action("read_code").put("run",field("string")).put("step",field("integer")));
    other.add("list_macros");
    variants.put(action("run_code").put("code",field("string")).put("input",nullable("string")));
    variants.put(action("read_macro").put("name",field("string")));

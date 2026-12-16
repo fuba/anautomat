@@ -9,6 +9,97 @@ import java.util.concurrent.*;
 
 /** Real SAF hierarchy, migration and reusable source; only test-owned documents are removed. */
 final class WorkspaceDeviceTests {
+ static final class OfflineAgent extends AgentService {
+  WorkspaceBook catalog;
+  LogArchive logs;
+  CountDownLatch observed;
+  JSONObject request;
+  void attach(Context c){attachBaseContext(c);}
+  @Override WorkspaceBook book(){return catalog;}
+  @Override LogArchive archive(){return logs;}
+  @Override void log(String message){}
+  @Override void observe(int id){if(running&&generation==id)observed.countDown();}
+  @Override void send(JSONObject request,int id,DirectPlanner planner){this.request=request;observed.countDown();}
+ }
+ static void journal(android.app.Instrumentation test)throws Exception{
+  Context base=test.getTargetContext();
+  String key="test-"+java.util.UUID.randomUUID();
+  Context context=new android.content.ContextWrapper(base){
+   @Override public android.content.SharedPreferences getSharedPreferences(String name,int mode){
+    if(name.equals("goal-settings")||name.equals("log-export"))return base.getSharedPreferences(key,mode);
+    return super.getSharedPreferences(name,mode);
+   }
+  };
+  String catalog=key+".enc",local=key+"-log.enc";
+  WorkspaceBook book=new WorkspaceBook(context,catalog);
+  ExecutorService writer=Executors.newSingleThreadExecutor();
+  OfflineAgent[] services={null};
+  WorkspaceJournal journal=null;
+  try{
+   book.choose(false,-1,"Research");
+   book.editMemory(book.id(),"Prefer CSV",new JSONArray());
+   String space=book.id();
+   journal=new WorkspaceJournal(context,space);
+   LogArchive logs=new LogArchive(context,local,space,writer,journal);
+   String source="def main():\n    # Preserve formatting\n\n    return 42\n";
+   String firstId=logs.begin("First job",book);logs.append("prior output "+"x".repeat(12500));
+   logs.recordCode(5,new JSONObject().put("code",source));drain(logs);
+   test.runOnMainSync(()->{
+    OfflineAgent a=new OfflineAgent();services[0]=a;a.attach(context);a.catalog=book;a.logs=logs;a.runId=firstId;
+    a.running=true;a.ask("Which format?");a.pending.draft="TSV";a.answer(a.pending);
+    a.ask("Which format?");a.pending.draft="CSV";a.answer(a.pending);
+    a.ask("Temporary?");a.pending.draft="Do not retain";a.pending.save=false;a.answer(a.pending);
+    int previous=a.generation;
+    a.instruct("Use UTF-8");
+    if(!a.running||a.generation==previous||!"user_instruction".equals(a.history.optJSONObject(a.history.length()-1).optString("type")))throw new AssertionError("Instruction did not replace in-flight work");
+    a.pauseGoal("Pause");a.instruct("No headers");
+    if(!a.paused||a.running)throw new AssertionError("Instruction resumed a paused job");
+    a.stopGoal("Done");a.handler.removeCallbacksAndMessages(null);
+   });
+   book.choose(true,-1,"Report");
+   WorkspaceBook reopened=new WorkspaceBook(context,catalog);
+   if(!reopened.name(true).equals("Report")||reopened.answers().length()!=1||!reopened.answers().getJSONObject(0).getString("answer").equals("CSV"))throw new AssertionError("Answer persistence or opt-out failed");
+   OfflineAgent a=services[0];
+   a.catalog=reopened;a.observed=new CountDownLatch(1);
+   JSONObject request=new JSONObject().put("width",100).put("height",100).put("nodes",new JSONArray());
+   test.runOnMainSync(()->{a.running=true;a.history=new JSONArray();a.submitObservation(request,a.generation,"nodes");});
+   if(!a.observed.await(8,TimeUnit.SECONDS))throw new AssertionError("Offline model request missing");
+   String input=new DirectPlanner(context,new UsageMeter()).request(a.request).getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0).getString("text");
+   if(!input.contains("Which format?")||!input.contains("Prefer CSV")||input.contains("Do not retain")||input.contains("prior output")||a.lastObservation.has("workspace"))throw new AssertionError("Memory missing or private history exposed to sandbox");
+   logs.begin("Second job",reopened);logs.append("Other output");drain(logs);
+   WorkspaceJournal loaded=new WorkspaceJournal(context,space);
+   JSONObject query=new JSONObject().put("type","list_runs").put("reason","Find logs").put("offset",0);
+   JSONArray list=loaded.lookup(query).getJSONArray("items");
+   if(list.length()!=2||!list.getJSONObject(0).getString("goal").equals("Second job"))throw new AssertionError("Lost or unordered runs");
+   String run=list.getJSONObject(1).getString("run");
+   String chat=loaded.record(run).getJSONArray("chat").toString();
+   if(!chat.contains("Which format?")||!chat.contains("CSV")||!chat.contains("Use UTF-8")||chat.contains("Do not retain")||loaded.record(list.getJSONObject(0).getString("run")).getJSONArray("chat").length()!=0)throw new AssertionError("Conversation archive or private answer isolation failed");
+   if(loaded.runsFor("missing",10).length()!=0||loaded.runsFor(list.getJSONObject(1).getString("job_id"),10).length()!=1)throw new AssertionError("Job filtering failed");
+   JSONObject read=new JSONObject().put("type","read_run").put("reason","Inspect").put("offset",0).put("run",run);
+   JSONObject page=loaded.lookup(read);
+   if(!page.getString("log").startsWith("prior output")||page.getInt("next_offset")!=12000||page.getJSONArray("code_steps").getInt(0)!=5)throw new AssertionError("Run log page missing");
+   JSONObject code=new JSONObject().put("type","read_code").put("reason","Recover").put("run",run).put("step",5);
+   a.observed=new CountDownLatch(1);test.runOnMainSync(()->a.executeNow(code,a.generation));
+   if(!a.observed.await(5,TimeUnit.SECONDS)||!a.history.getJSONObject(1).getJSONObject("result").getString("code").equals(source))throw new AssertionError("Agent could not read source");
+   JSONObject macro=new JSONObject().put("name","example.star").put("type","save_macro").put("code",source);
+   loaded.macros(macro);
+   if(!source.equals(loaded.macros(macro.put("type","read_macro")).getString("code")))throw new AssertionError("Local macro missing");
+   reopened.choose(false,-1,"Unrelated");
+   WorkspaceJournal other=new WorkspaceJournal(context,reopened.id());
+   if(!reopened.notes().isEmpty()||reopened.answers().length()!=0||other.lookup(query).getJSONArray("items").length()!=0)throw new AssertionError("Workspace isolation failed");
+   for(JSONObject lookup:new JSONObject[]{read,code})try{other.lookup(lookup);throw new AssertionError("Cross-workspace access");}catch(java.io.IOException expected){}
+   try{other.macros(macro);throw new AssertionError("Cross-workspace macro access");}catch(java.io.IOException expected){}
+   reopened.choose(false,1,null);
+   if(!reopened.name(true).equals("Report")||!reopened.notes().equals("Prefer CSV"))throw new AssertionError("Switch lost selected job");
+   reopened.editMemory(space,"",new JSONArray());
+   if(new WorkspaceBook(context,catalog).answers().length()!=0)throw new AssertionError("Answer removal lost");
+  }finally{
+   if(services[0]!=null)test.runOnMainSync(()->{services[0].stopGoal("Done");services[0].handler.removeCallbacksAndMessages(null);});
+   writer.shutdown();writer.awaitTermination(20,TimeUnit.SECONDS);
+   if(journal!=null)for(String name:context.getNoBackupFilesDir().list())if(name.startsWith(journal.prefix))new SecureStore(context,name).clear();
+   new SecureStore(context,catalog).clear();new SecureStore(context,local).clear();base.deleteSharedPreferences(key);
+  }
+ }
  static void run(Context context)throws Exception{
   String selected=LogArchive.get(context).folder();if(selected.isEmpty())throw new AssertionError("Select a test workspace folder before running device tests");
   WorkspaceFiles files=new WorkspaceFiles(context.getContentResolver(),selected);

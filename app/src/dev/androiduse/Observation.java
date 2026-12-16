@@ -19,7 +19,7 @@ final class Observation {
   // Keep the common request prefix stable. Only the model sees the sparse form,
   // so Starlark programs can still read every original field by name.
   JSONObject data=new JSONObject();
-  for(String key:new String[]{"goal","apps","width","height","workspace_available","history"}){
+  for(String key:new String[]{"goal","apps","width","height","workspace_available","workspace","history"}){
    if(observation.has(key))data.put(key,observation.get(key));
   }
   for(java.util.Iterator<String> it=observation.keys();it.hasNext();){

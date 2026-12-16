@@ -51,6 +51,7 @@ public final class Protocol {
  }
  public static JSONObject validateAction(JSONObject action,int width,int height)throws Exception{
   String tool=action.getString("type");
+  if(WorkspacePolicy.lookup(tool)){WorkspacePolicy.validateLookup(action);return action;}
   if(tool.equals("show_overlay")){new OverlayPlan(action,width,height);return action;}
   if(tool.equals("ask_user")||tool.equals("inspect_screen")){
    if(!(action.get("reason") instanceof String))throw new IOException("Missing reason");

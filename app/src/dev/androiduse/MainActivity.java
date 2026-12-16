@@ -5,22 +5,129 @@ import android.os.*;
 import android.content.*;
 import android.net.Uri;
 import android.widget.*;
+import android.view.*;
+import org.json.*;
 
 public class MainActivity extends Activity {
- UpdateControls updateControls;TextView status,archiveStatus;EditText goal;ConnectionCard connection;GoalControls goalControls;ChatGptAuth auth;Handler handler=new Handler();long logRevision=-1;ScrollView logScroll;
- Runnable refresh=new Runnable(){public void run(){connection.refresh();LogArchive archive=LogArchive.get(MainActivity.this);archiveStatus.setText(archive.folder().isEmpty()?I18n.text(MainActivity.this,"export_off"):archive.folderLabel().replaceFirst("^primary:","")+(archive.status.isEmpty()?"":"\n"+archive.status));RunLog.Snapshot history=RunLog.get(MainActivity.this).snapshot();if(logRevision!=history.revision){boolean bottom=logScroll.getChildAt(0).getHeight()-logScroll.getHeight()-logScroll.getScrollY()<Ui.dp(MainActivity.this,40);int position=logScroll.getScrollY();status.setText(history.text);logRevision=history.revision;logScroll.post(()->{if(bottom)logScroll.fullScroll(android.view.View.FOCUS_DOWN);else logScroll.scrollTo(0,position);});}updateControls.refresh();handler.postDelayed(this,700);}};
- public void onCreate(Bundle state){super.onCreate(state);auth=ChatGptAuth.get(this);
-  getWindow().getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);getWindow().setStatusBarColor(Ui.BG);getWindow().setNavigationBarColor(Ui.BG);
-  LinearLayout layout=Ui.column(this);layout.setPadding(Ui.dp(this,24),Ui.dp(this,32),Ui.dp(this,24),Ui.dp(this,32));layout.setBackgroundColor(Ui.BG);
-  LinearLayout hero=new LinearLayout(this);hero.setGravity(android.view.Gravity.CENTER_VERTICAL);hero.addView(Ui.mark(this,54));LinearLayout heading=Ui.column(this);heading.setPadding(Ui.dp(this,16),0,0,0);heading.addView(Ui.text(this,I18n.text(MainActivity.this,"app_name"),28,Ui.TEXT,true));hero.addView(heading);layout.addView(hero);Ui.gap(layout,28);
-  LinearLayout composer=Ui.card(this);goalControls=new GoalControls(this,false,()->{});goal=goalControls.goal;composer.addView(goalControls);Ui.gap(composer,12);composer.addView(Ui.text(this,I18n.text(this,"screen_disclosure"),11,Ui.MUTED,false));Ui.block(layout,composer);
-  connection=new ConnectionCard(this);Ui.block(layout,connection.card);
-  LinearLayout settings=Ui.card(this);Ui.label(settings,I18n.text(MainActivity.this,"step_limit"));settings.addView(GoalSettings.limitInput(this));if(Build.VERSION.SDK_INT>=33){Ui.gap(settings,12);button(settings,I18n.text(this,"app_language"),()->startActivity(new Intent(android.provider.Settings.ACTION_APP_LOCALE_SETTINGS,Uri.parse("package:"+getPackageName()))));}AutomationSettings.add(settings);Ui.gap(settings,12);button(settings,I18n.text(this,"open_source_notices"),()->showNotices());Ui.block(layout,settings);
-  LinearLayout updateCard=Ui.card(this);updateControls=new UpdateControls(this);updateCard.addView(updateControls);Ui.block(layout,updateCard);
-  LinearLayout activity=Ui.card(this);Ui.label(activity,"LOG");status=Ui.text(this,"",12,Ui.TEXT,false);status.setTypeface(android.graphics.Typeface.MONOSPACE);status.setTextIsSelectable(true);status.setIncludeFontPadding(false);status.setLineSpacing(0,1);status.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));logScroll=new ScrollView(this);logScroll.setOnTouchListener((v,event)->{v.getParent().requestDisallowInterceptTouchEvent(event.getAction()!=android.view.MotionEvent.ACTION_UP&&event.getAction()!=android.view.MotionEvent.ACTION_CANCEL);return false;});logScroll.setBackground(Ui.shape(this,Ui.FIELD,12,true));logScroll.addView(status);activity.addView(logScroll,new LinearLayout.LayoutParams(-1,Ui.dp(this,260)));Ui.gap(activity,12);archiveStatus=Ui.text(this,"",12,Ui.MUTED,false);activity.addView(archiveStatus);Ui.gap(activity,10);Ui.row(activity,Ui.button(this,I18n.text(MainActivity.this,"choose_folder"),false,()->chooseLogFolder()),Ui.button(this,I18n.text(MainActivity.this,"workspace_disconnect"),false,()->LogArchive.get(this).disable()));Ui.gap(activity,10);activity.addView(Ui.text(this,I18n.text(this,"workspace_layout"),11,Ui.MUTED,false));Ui.gap(activity,12);button(activity,I18n.text(MainActivity.this,"clear_log"),()->RunLog.get(this).clear());Ui.block(layout,activity);
-  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(layout);setContentView(scroll);if(!LogArchive.get(this).folder().isEmpty())LogArchive.get(this).saveCurrent();
+ WorkspaceLayout shell;
+ WorkspaceBook book;
+ RunPane runPane;
+ JobSidebar sidebar;
+ String viewed="",selectedJob="";
+ LinearLayout settingsPage;
+ android.app.AlertDialog memorySheet;
+ boolean inSettings;
+ private Runnable releaseBack;
+ private void syncBack(){
+  if(Build.VERSION.SDK_INT<33)return;
+  boolean intercept=shell.open()||inSettings||!viewed.isEmpty()&&!WorkspaceBook.locked();
+  if(intercept&&releaseBack==null){
+   android.window.OnBackInvokedCallback callback=this::onBackPressed;
+   getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);
+   releaseBack=()->getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);
+  }else if(!intercept&&releaseBack!=null){releaseBack.run();releaseBack=null;}
  }
- protected void onDestroy(){if(connection!=null&&connection.keyPrompt!=null)connection.keyPrompt.dismiss();super.onDestroy();}
+ UpdateControls updateControls;TextView status,archiveStatus;EditText goal;ConnectionCard connection;GoalControls goalControls;ChatGptAuth auth;Handler handler=new Handler();RunLog displayedLog;long logRevision=-1;ScrollView logScroll;
+ Runnable refresh=new Runnable(){public void run(){connection.refresh();sync();if(inSettings)refreshSettings();handler.postDelayed(this,450);}};
+ void refreshSettings(){LogArchive archive=LogArchive.get(MainActivity.this);archiveStatus.setText(archive.journalFailed?I18n.text(MainActivity.this,"log_save_failed"):archive.folder().isEmpty()?I18n.text(MainActivity.this,"export_off"):archive.folderLabel().replaceFirst("^primary:","")+(archive.status.isEmpty()?"":"\n"+archive.status));RunLog current=RunLog.get(MainActivity.this);if(displayedLog!=current){displayedLog=current;logRevision=-1;}RunLog.Snapshot history=current.snapshot();if(logRevision!=history.revision){boolean bottom=logRevision<0||logScroll.getChildAt(0).getHeight()-logScroll.getHeight()-logScroll.getScrollY()<Ui.dp(MainActivity.this,40);int position=logScroll.getScrollY();status.setText(history.text);logRevision=history.revision;logScroll.post(()->{logScroll.scrollTo(0,bottom?status.getHeight():position);});}updateControls.refresh();}
+ public void onCreate(Bundle state){super.onCreate(state);auth=ChatGptAuth.get(this);
+  getWindow().setDecorFitsSystemWindows(false);
+  getWindow().setStatusBarColor(Ui.SURFACE);getWindow().setNavigationBarColor(Ui.SURFACE);
+  int bars=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+  getWindow().getDecorView();
+  getWindow().getInsetsController().setSystemBarsAppearance(bars,bars);
+  book=WorkspaceBook.get(this);selectedJob=book.jobId();
+  shell=new WorkspaceLayout(this);
+  goalControls=new GoalControls(this,false,()->{});goal=goalControls.goal;
+  runPane=new RunPane(this);shell.content.addView(runPane);
+  sidebar=new JobSidebar(this);shell.changed=this::sync;
+  buildSettings();setContentView(shell);
+  if(!LogArchive.get(this).folder().isEmpty())LogArchive.get(this).saveCurrent();
+  if(state!=null&&selectedJob.equals(state.getString("job"))){
+   String saved=state.getString("run","");
+   if(saved.isEmpty()&&!WorkspaceBook.locked())runPane.lastRun=liveId();
+   if(!saved.isEmpty()&&!WorkspaceBook.locked()&&!saved.equals(liveId())){
+    try{openRun(new JSONObject().put("run",saved).put("started_ms",state.getLong("time")));}catch(JSONException ignored){}
+   }
+   if(state.getBoolean("settings"))settings();
+  }
+  sync();
+ }
+ String t(String key){return I18n.text(this,key);}
+ int dp(int n){return Ui.dp(this,n);}
+ void error(String key){Toast.makeText(this,t(key),Toast.LENGTH_LONG).show();}
+ String liveId(){
+  AgentService service=AgentService.instance;
+  return service!=null&&book.jobId().equals(service.runJob)?service.runId:"";
+ }
+ void sync(){
+  if(!selectedJob.equals(book.jobId()))resetSelection();
+  if(WorkspaceBook.locked()&&memorySheet!=null)memorySheet.dismiss();
+  runPane.refresh();sidebar.refresh();syncBack();
+ }
+ void resetSelection(){
+  if(memorySheet!=null)memorySheet.dismiss();
+  if(!selectedJob.equals(book.jobId()))runPane.recent(new JSONArray());
+  selectedJob=book.jobId();runPane.reset();runPane.lastRun="";
+  showRun();runPane.refresh();
+ }
+ void showRun(){
+  inSettings=false;settingsPage.setVisibility(View.GONE);runPane.setVisibility(View.VISIBLE);
+  shell.hideKeyboard();syncBack();
+ }
+ void openRun(JSONObject item){
+  showRun();shell.show(false);runPane.open(item);sync();
+ }
+ void newRun(){
+  if(WorkspaceBook.locked())return;
+  showRun();shell.show(false);runPane.reset();runPane.lastRun=liveId();sync();
+ }
+ void settings(){
+  shell.hideKeyboard();shell.show(false);inSettings=true;
+  runPane.setVisibility(View.GONE);settingsPage.setVisibility(View.VISIBLE);refreshSettings();syncBack();
+ }
+ void memory(){
+  if(WorkspaceBook.locked())return;
+  shell.show(false);WorkspacePicker picker=new WorkspacePicker(this);
+  picker.memory();
+  LinearLayout content=picker.panel;picker.removeView(content);
+  content.setPadding(dp(20),dp(4),dp(20),dp(24));
+  memorySheet=sheet(book.name(false),content);picker.onClose=memorySheet::dismiss;
+  memorySheet.setOnDismissListener(d->memorySheet=null);
+ }
+ android.app.AlertDialog sheet(String title,View view){
+  ScrollView scroll=new ScrollView(this);scroll.addView(view);
+  return new android.app.AlertDialog.Builder(this).setTitle(title).setView(scroll).show();
+ }
+ @Override protected void onSaveInstanceState(Bundle state){
+  super.onSaveInstanceState(state);state.putBoolean("settings",inSettings);state.putString("job",selectedJob);state.putString("run",viewed);
+  state.putLong("time",runPane.started);
+ }
+ @Override public void onBackPressed(){
+  if(shell.open())shell.show(false);
+  else if(inSettings)showRun();
+  else if(!viewed.isEmpty()&&!WorkspaceBook.locked())newRun();
+  else super.onBackPressed();
+ }
+ void buildSettings(){
+  settingsPage=Ui.column(this);settingsPage.setBackgroundColor(Ui.BG);shell.content.addView(settingsPage);settingsPage.setVisibility(View.GONE);
+  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Ui.SURFACE);
+  bar.addView(Ui.nav(this,"back","back_history",this::showRun));bar.addView(Ui.single(this,t("settings"),19,Ui.TEXT,true));
+  settingsPage.addView(bar,new LinearLayout.LayoutParams(-1,dp(60)));settingsPage.addView(Ui.line(this));
+  ScrollView scroll=new ScrollView(this);settingsPage.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout layout=Ui.column(this);scroll.addView(layout);
+  scroll.addOnLayoutChangeListener((v,l,top,r,b,ol,ot,or,ob)->{
+   int gutter=Math.max(dp(14),(r-l-dp(660))/2);layout.setPadding(gutter,dp(14),gutter,dp(16));
+  });
+  connection=new ConnectionCard(this);
+  Ui.gap(connection.card,12);connection.card.addView(goalControls.picker);
+  Ui.gap(connection.card,12);connection.card.addView(Ui.text(this,t("screen_disclosure"),12,Ui.MUTED,false));
+  Ui.block(layout,connection.card);
+  LinearLayout settings=Ui.card(this);Ui.label(settings,t("execution_label"));settings.addView(Ui.text(this,t("step_limit"),14,Ui.TEXT,true));Ui.gap(settings,8);settings.addView(GoalSettings.limitInput(this));if(Build.VERSION.SDK_INT>=33){Ui.gap(settings,12);button(settings,I18n.text(this,"app_language"),()->startActivity(new Intent(android.provider.Settings.ACTION_APP_LOCALE_SETTINGS,Uri.parse("package:"+getPackageName()))));}AutomationSettings.add(settings);Ui.gap(settings,12);button(settings,I18n.text(this,"open_source_notices"),()->showNotices());Ui.block(layout,settings);
+  LinearLayout updateCard=Ui.card(this);updateControls=new UpdateControls(this);updateCard.addView(updateControls);Ui.block(layout,updateCard);
+  LinearLayout activity=Ui.card(this);Ui.label(activity,t("storage_label"));status=Ui.text(this,"",12,Ui.TEXT,false);status.setTypeface(android.graphics.Typeface.MONOSPACE);status.setTextIsSelectable(true);status.setIncludeFontPadding(false);status.setLineSpacing(0,1);status.setPadding(Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12),Ui.dp(this,12));logScroll=new ScrollView(this);logScroll.setOnTouchListener((v,event)->{v.getParent().requestDisallowInterceptTouchEvent(event.getAction()!=android.view.MotionEvent.ACTION_UP&&event.getAction()!=android.view.MotionEvent.ACTION_CANCEL);return false;});logScroll.setBackground(Ui.shape(this,Ui.FIELD,12,true));logScroll.addView(status);activity.addView(logScroll,new LinearLayout.LayoutParams(-1,Ui.dp(this,160)));Ui.gap(activity,12);archiveStatus=Ui.text(this,"",12,Ui.MUTED,false);activity.addView(archiveStatus);Ui.gap(activity,10);Ui.row(activity,Ui.button(this,I18n.text(MainActivity.this,"choose_folder"),false,()->chooseLogFolder()),Ui.button(this,I18n.text(MainActivity.this,"workspace_disconnect"),false,()->LogArchive.get(this).disable()));Ui.gap(activity,10);activity.addView(Ui.text(this,I18n.text(this,"workspace_layout"),11,Ui.MUTED,false));Ui.gap(activity,12);button(activity,t("clear_log"),()->RunLog.get(this).clear());Ui.block(layout,activity);
+ }
+ protected void onDestroy(){if(releaseBack!=null)releaseBack.run();if(memorySheet!=null)memorySheet.dismiss();if(connection!=null&&connection.keyPrompt!=null)connection.keyPrompt.dismiss();super.onDestroy();}
  void showNotices(){try(java.io.InputStream input=getAssets().open("THIRD_PARTY_NOTICES.txt")){java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] buffer=new byte[4096];int count;while((count=input.read(buffer))!=-1)bytes.write(buffer,0,count);TextView text=Ui.text(this,new String(bytes.toByteArray(),java.nio.charset.StandardCharsets.UTF_8),12,Ui.TEXT,false);text.setTextIsSelectable(true);int padding=Ui.dp(this,20);text.setPadding(padding,padding,padding,padding);ScrollView scroll=new ScrollView(this);scroll.addView(text);new android.app.AlertDialog.Builder(this).setTitle(I18n.text(this,"open_source_notices")).setView(scroll).setPositiveButton(android.R.string.ok,null).show();}catch(java.io.IOException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();}}
  void chooseLogFolder(){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);String folder=LogArchive.get(this).folder();if(!folder.isEmpty())intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,Uri.parse(folder));startActivityForResult(intent,42);}
  protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=42||result!=RESULT_OK||data==null||data.getData()==null)return;Uri tree=data.getData();try{int flags=data.getFlags()&(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);getContentResolver().takePersistableUriPermission(tree,flags);String label=android.provider.DocumentsContract.getTreeDocumentId(tree);LogArchive.get(this).select(tree,label);}catch(Exception e){Toast.makeText(this,I18n.text(MainActivity.this,"folder_access_failed"),Toast.LENGTH_LONG).show();}}

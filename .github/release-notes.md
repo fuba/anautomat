@@ -1,10 +1,10 @@
-anautomat 1.5.0 lets Goals run beyond 100 steps and recover from tool errors.
+anautomat 1.6.0 keeps related jobs, conversations and code together in workspaces.
 
-- **Goals have no step limit by default.** Set a positive step limit to cap inference requests. Clear the field or enter 0 for unlimited steps. Existing explicit limits are preserved.
-- Starlark and macros support long delays such as `ui.wait(30000)` for 30 seconds. Pause or stop cancels the delay and discards pending operations.
-- When a script fails or a macro stops partway through, the model receives the error, a fresh screen observation and any available completion counts. It can plan the remaining work without automatically replaying the batch.
-- The app uses accessibility events to detect when the screen settles. The model can tap or fill a uniquely labeled control directly.
+- **Workspaces** share notes, remembered answers, prior run logs and Starlark source across jobs. Each job has its own GOAL and run history.
+- **Run conversations** show action summaries, questions, replies and results. Send follow-up instructions during a run or while paused. Open a past run to inspect its log and code or reuse its goal.
+- **Adaptive navigation** keeps the sidebar beside the conversation on wide screens. On compact screens, swipe right from near the left edge to open it and left to close it.
+- **Settings** brings together sign-in, model selection, execution limits, language, updates and storage.
 
-Each new inference can use tokens and incur API charges, including after a tool error. Pause or stop from either the app or the floating menu. Interpreter resource limits and the 32-operation limit per macro still apply.
+Workspace notes and recent saved answers go to the selected model. Clear **Remember in this workspace** before sending a one-time answer. The saved conversation will show a placeholder. Keep secrets out of replies and notes.
 
-Install over an existing release to keep settings and workspace access.
+Update from the app or install `anautomat.apk` over your existing release. The initial workspace keeps your current GOAL, recent log, export folder and macros. New run conversations start with this version.

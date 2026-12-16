@@ -81,7 +81,14 @@ public final class ProtocolTest {
    }
    check(types.containsAll(MacroPlan.TYPES)&&types.contains("macro")&&types.contains("show_overlay"));
    check(types.contains("inspect_screen")==vision&&types.contains("run_code")==code);
+   check(types.contains("read_code")==code&&types.containsAll(java.util.List.of("read_run","list_runs","list_answers")));
   }
+  JSONObject lookup=new JSONObject().put("type","read_run").put("reason","Check previous result").put("offset",0).put("run","a".repeat(32));
+  check(Protocol.validateAction(lookup,100,100)==lookup);
+  for(Object offset:new Object[]{-1,0.5,"0",JSONObject.NULL,4294967296L})reject(()->Protocol.validateAction(lookup.put("offset",offset),100,100));
+  for(String id:new String[]{"../other","content://private","", "0".repeat(33)})reject(()->Protocol.validateAction(lookup.put("offset",0).put("run",id),100,100));
+  reject(()->Protocol.validateAction(lookup.put("type","read_code").put("run","a".repeat(32)).put("step",-1),100,100));
+  reject(()->new MacroPlan(new JSONArray().put(lookup.put("step",2)),100,100));
   String fill="{\"action\":{\"type\":\"fill\",\"target\":\"Sample\",\"text\":\"A\",\"reason\":\"Enter\"}}";
   JSONObject delayed=new JSONObject().put("type","macro").put("reason","Wait").put("actions",new JSONArray().put(new JSONObject().put("type","wait").put("delay_ms",60000)));
   JSONObject envelope=new JSONObject().put("action",delayed);

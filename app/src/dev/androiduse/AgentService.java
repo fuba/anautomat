@@ -66,13 +66,35 @@ public class AgentService extends AccessibilityService {
  public void onInterrupt(){closeWeb();stopGoal(I18n.text(AgentService.this,"interrupted"));}
  public void onDestroy(){closeWeb();if(instance==this){stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
  static final class Question {
-  final String text;String draft="";
+  final String text;String draft="";boolean save=true;
   Question(String text){this.text=text;}
  }
  Question pending;
+ long runStarted;
+ String runId="",runJob="",instructionDraft="";
+ JSONArray conversation=new JSONArray();
+ void message(String kind,String text){
+  if(runId.isEmpty()||text==null||text.trim().isEmpty())return;
+  try{
+   JSONObject event=new JSONObject().put("kind",kind).put("text",text).put("time",System.currentTimeMillis()).put("step",step);
+   conversation.put(event);
+   archive().chat(runId,event);
+  }catch(JSONException ignored){}
+ }
+ void instruct(String input){
+  String text=input.trim();
+  if(text.isEmpty()||text.length()>2000||pending!=null||!(running||paused||limitReached))return;
+  boolean resume=running;
+  if(resume)pauseGoal(I18n.text(this,"new_instruction"));
+  try{
+   remember(new JSONObject().put("type","user_instruction").put("text",text));
+   message("user",text);instructionDraft="";
+   if(resume)resumeGoal();else message("status",I18n.text(this,"instruction_saved"));
+  }catch(JSONException ignored){}
+ }
  boolean wantImage;
  void ask(String text){
-  pending=new Question(text);
+  pending=new Question(text);message("question",text);
   pauseGoal(I18n.text(this,"awaiting_answer"));
   if(floating!=null)floating.showQuestion();
  }
@@ -80,11 +102,16 @@ public class AgentService extends AccessibilityService {
   if(!paused||question==null||pending!=question||question.draft.trim().isEmpty()||Connections.get(this).busy())return;
   try{
    remember(new JSONObject().put("type","user_answer").put("question",question.text).put("text",question.draft.trim()));
+   if(question.save)try{book().rememberAnswer(question.text,question.draft.trim());}
+   catch(Exception e){log(I18n.text(this,"memory_failed"));}
+   if(question.save)message("user",question.draft.trim());
+   else message("private",I18n.text(this,"private_reply"));
    question.draft="";pending=null;
    log(I18n.text(this,"answer_sent"));
    resumeGoal();
   }catch(JSONException ignored){log(I18n.text(this,"action_failed"));}
  }
+ WorkspaceBook book(){return WorkspaceBook.get(this);}
  LogArchive archive(){return LogArchive.get(this);}
  String usage(){return meter.hasUsage()?meter.summary(I18n.text(AgentService.this,"usage_tokens"),I18n.text(AgentService.this,"remaining_tokens")):"";}
  void progress(String text){liveText=text;tickerState.update(text,android.os.SystemClock.uptimeMillis(),!appVisible&&(floating==null||floating.panel==null));}
@@ -92,7 +119,8 @@ public class AgentService extends AccessibilityService {
  void log(String s){progress(s);RunLog.get(this).add(s);status=s+"\n"+status; if(status.length()>7000)status=status.substring(0,7000);}
  public void startGoal(String g){
   Connections config=Connections.get(this);
-  if(g.trim().isEmpty()||running||pending!=null)return;
+  if(g.trim().isEmpty()||running||paused||limitReached||pending!=null)return;
+  if(book().unavailable){log(I18n.text(this,"memory_failed"));return;}
   synchronized(config){
    if(config.busy())return;
    if(!config.connected()){log(I18n.text(this,"please_sign_in"));return;}
@@ -100,10 +128,14 @@ public class AgentService extends AccessibilityService {
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
   closeWeb();wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
-  history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
+  history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();runStarted=System.currentTimeMillis();runId=archive().begin(g,book());runJob=book().jobId();conversation=new JSONArray();instructionDraft="";log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
  }
- public void stopGoal(String reason){pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
- public void pauseGoal(String reason){if(!running)return;running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
+ public void stopGoal(String reason){
+  if(running||paused||limitReached)message("end",reason);
+  instructionDraft="";pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
+ public void pauseGoal(String reason){if(!running)return;
+  if(pending==null&&!reason.equals(I18n.text(this,"new_instruction")))message("status",reason);
+  running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
  public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
  public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"continue_prefix")+goal);observeAfterComposer();}
  void tree(AccessibilityNodeInfo n,JSONArray out,int depth)throws Exception{
@@ -210,7 +242,8 @@ public class AgentService extends AccessibilityService {
    for(java.util.Iterator<String> it=request.keys();it.hasNext();){
     String key=it.next();if(!key.equals("image"))lastObservation.put(key,request.get(key));
    }
-   request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",!archive().folder().isEmpty());
+   request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",true)
+       .put("workspace",book().context());
    budget.consume();log(I18n.text(this,vision.equals("image")?"observing_image":vision.equals("nodes")?"observing_step":"image_unavailable",++step));
    DirectPlanner current=planner;new Thread(()->send(request,id,current)).start();
   }catch(Exception e){automationFailed(I18n.text(this,"observe_failed")+e.getMessage(),id);}
@@ -255,11 +288,13 @@ public class AgentService extends AccessibilityService {
     catch(Exception e){closeWeb();automationFailed(I18n.text(this,"overlay_failed"),id);return;}
     stopGoal(I18n.text(this,"overlay_shown"));return;
    }
+   if(!type.equals("ask_user")&&!type.equals("done")&&!type.equals("blocked"))message("action",a.optString("reason"));
    log(type+" • "+a.optString("reason"));remember(a);
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
    if(type.equals("inspect_screen")){wantImage=true;observe(id);return;}
    if(type.equals("done")||type.equals("blocked")){if(floating!=null)floating.reveal();stopGoal(I18n.text(this,type.equals("done")?"completed_prefix":"blocked_prefix")+a.optString("reason"));return;}
    if(type.equals("run_code")){runCode(a,id);return;}
+   if(WorkspacePolicy.lookup(type)){lookup(a,id);return;}
    if(type.equals("list_macros")||type.equals("read_macro")||type.equals("save_macro")){workspace(a,id);return;}
    if(type.equals("macro")){runMacro(new MacroPlan(a.getJSONArray("actions"),screenWidth,screenHeight),id);return;}
    pendingObservation=new PendingObservation(a,id);
@@ -310,6 +345,24 @@ public class AgentService extends AccessibilityService {
   JSONObject record=failure("run_code",status,error);
   archive().artifact(trace+".result.json","application/json",record.toString());
   replan(id,"sandbox_failed",record);
+ }
+ void lookup(JSONObject action,int id)throws Exception{
+  String tool=action.getString("type");
+  LogArchive selected=archive();
+  if(floating!=null)floating.reveal();
+  JSONArray answers=tool.equals("list_answers")?book().answers():null;
+  selected.writer.execute(()->{
+   if(!running||generation!=id)return;
+   try{
+    if(tool.equals("read_code")&&!AutomationSettings.codeEnabled(this))throw new IOException("Code execution disabled");
+    JSONObject result=answers==null?selected.journal.lookup(action):WorkspaceJournal.page(answers,action.getInt("offset"),5);
+    JSONObject event=new JSONObject().put("type","tool_result").put("tool",tool).put("status","completed").put("result",result);
+    handler.post(()->{
+     if(!running||generation!=id||selected!=archive())return;
+     remember(event);observe(id);
+    });
+   }catch(Exception e){handler.post(()->replan(id,"workspace_failed",failure(tool,"failed",e.getMessage())));}
+  });
  }
  void workspace(JSONObject action,int id)throws Exception{
   if(!AutomationSettings.codeEnabled(this))throw new Exception(I18n.text(this,"sandbox_disabled"));
@@ -372,6 +425,7 @@ public class AgentService extends AccessibilityService {
   clearPendingObservation();
   remember(result);
   if(floating!=null)floating.reveal();
+  message("status",I18n.text(this,label)+result.optString("error"));
   log(I18n.text(this,label)+result.optString("error"));
   observe(id);
  }

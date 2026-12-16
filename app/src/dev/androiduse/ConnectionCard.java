@@ -15,7 +15,7 @@ final class ConnectionCard {
  final Button chat,api,login,cancel,reload,logout;
  ConnectionCard(MainActivity a){
   activity=a;config=Connections.get(a);card=Ui.card(a);
-  Ui.label(card,"CONNECTION");
+  Ui.label(card,I18n.text(a,"connection_label"));
   chat=Ui.button(a,"ChatGPT",false,()->select(false));
   api=Ui.button(a,"OpenAI API",false,()->{if(config.hasKey())select(true);else keyDialog();});
   Ui.row(card,chat,api);Ui.gap(card,12);
@@ -75,7 +75,7 @@ final class ConnectionCard {
   style(chat,!useApi,busy);style(api,useApi,busy);
   status.setText(config.status());
   chatSection.setVisibility(useApi?View.GONE:View.VISIBLE);apiSection.setVisibility(useApi?View.VISIBLE:View.GONE);
-  login.setVisibility(!signing?View.VISIBLE:View.GONE);login.setEnabled(!busy);
+  login.setText(config.chat.connected()?text("reconnect"):"Continue with ChatGPT");login.setVisibility(!signing?View.VISIBLE:View.GONE);login.setEnabled(!busy);
   cancel.setVisibility(signing?View.VISIBLE:View.GONE);
   logout.setVisibility(!signing&&config.chat.connected()?View.VISIBLE:View.GONE);logout.setEnabled(!busy);
   reload.setVisibility(config.connected()?View.VISIBLE:View.GONE);reload.setEnabled(!busy);

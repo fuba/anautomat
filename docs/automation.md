@@ -136,7 +136,26 @@ Generated source, logs and results appear in bounded encrypted app history and c
 
 ## Workspace and reusable macros
 
-Choose **Workspace folder** in the app. The existing folder selection is retained on upgrade. anautomat uses Android's persisted Storage Access Framework grant; it does not request broad storage permission. The layout is:
+The sidebar and floating menu share a workspace and job selection. On compact windows, the sidebar button and a rightward swipe near the left edge open the sidebar. Back, a tap outside or a leftward swipe closes it. At 680 dp or more the sidebar stays visible. The run pane shows a conversation with a separate log and source viewer. Settings opens in the same pane. Back restores the conversation and reply draft.
+
+The encrypted run journal holds the original GOAL and ordered chat events. Older records without chat show a log excerpt. Reading a run keeps the saved job draft intact. Choosing **Use this goal** replaces the draft and waits for Play. A follow-up of up to 2,000 characters enters planner history as a `user_instruction`. During execution this cancels outstanding work and requests a fresh observation. When paused or out of steps, it waits for manual resume or continuation.
+
+A workspace owns a set of named jobs, one saved GOAL per job, shared notes, remembered answers, a macro library and a journal of runs. The active job and workspace survive process restart. Pause and continuation keep the same run. A new run clears transient action history and Starlark state.
+
+The planner receives workspace and job names, notes (up to 4,000 characters) and the newest saved answers (about 6,000 JSON characters). Repeated questions with identical wording ignoring case and surrounding whitespace replace the prior answer when saved. The current Goal takes precedence. Past answers and artifacts cannot authorize a new action.
+
+| Lookup | Inputs | Result |
+| --- | --- | --- |
+| list_answers | offset | Five remembered answers, newest first |
+| list_runs | offset | Twenty runs, newest first, with IDs, job names, start times and goal excerpts |
+| read_run | run, offset | Up to 12,000 log characters and code step numbers |
+| read_code | run, step | Exact Starlark source for that step, with code execution enabled |
+
+Start at offset 0 and use next_offset to continue. These tools resolve opaque run IDs through the selected workspace index. No tool selects a workspace, changes jobs or edits user notes. Lookups do not execute source. The sandbox receives no automatic workspace memory. The planner can supply relevant values as script input.
+
+Private run records begin with this version and are available without a folder grant. The default workspace keeps the earlier export structure below. Additional workspaces each use the same structure under workspaces/&lt;id&gt;/. An unconnected workspace uses an encrypted local macro library. Connecting a folder selects its macro library instead. Disconnecting returns to the local library. No library is copied automatically.
+
+Optionally choose **Export folder** in the app. The existing folder selection is retained on upgrade. anautomat uses Android's persisted Storage Access Framework grant; it does not request broad storage permission. The layout is:
 
 ```text
 <selected folder>/
@@ -155,13 +174,13 @@ Choose **Workspace folder** in the app. The existing folder selection is retaine
 
 Run names contain the start time in Asia/Tokyo, a sanitized Goal summary and a random suffix. `log.txt` is updated throughout the Goal; pause, resume and continuation keep the same run. Original root-level `.txt` exports remain intact. A pre-upgrade current archive is copied into the new layout when next exported; historical files are not moved or deleted. Encrypted private snapshots continue to recover the current log after app restart.
 
-Source and input are queued for export before sandbox invocation. A successful result records returned data, state, logs and queued actions; failed/cancelled invocations record their status when the callback or cancellation is handled. A generated macro has a separate validated plan and execution record, including partial completion/cancellation. A completed program result does **not** mean the macro completed: check `.execution.json`. Standalone macro batches also produce plan/execution files. Source preserves exact Unicode, indentation and blank lines. These artifacts are written on an ordered background worker. They are exported only while a workspace is selected; unavailable providers or process termination can leave an incomplete export. The private log remains available, but older sidecars are not reconstructed when selecting a folder later.
+Source and input are queued for export before sandbox invocation. A successful result records returned data, state, logs and queued actions; failed/cancelled invocations record their status when the callback or cancellation is handled. A generated macro has a separate validated plan and execution record, including partial completion/cancellation. A completed program result does **not** mean the macro completed: check `.execution.json`. Standalone macro batches also produce plan/execution files. Source preserves exact Unicode, indentation and blank lines. These artifacts are written on an ordered background worker. They are exported only while a folder is selected; unavailable providers or process termination can leave an incomplete export. Private run logs and source remain available. Selecting a folder later does not reconstruct old sidecars.
 
 The planner can use three app-side tools while Starlark execution is enabled:
 
 | Tool | Arguments | Behavior |
 | --- | --- | --- |
-| `list_macros` | None | Sorted saved `.star` names, at most 256 |
+| `list_macros` | None | Saved `.star` names, at most 256 |
 | `read_macro` | `name` | Read one UTF-8 program, at most 32,768 bytes |
 | `save_macro` | `name`, `code` | Create a new reusable program; existing names are rejected |
 
@@ -169,13 +188,13 @@ Names match `[a-z0-9][a-z0-9_-]{0,63}.star`, for example `check_display.star`. P
 
 For example, ask: “Save this as check_display.star for reuse,” then in a later Goal: “Read check_display.star and use it to check the display.” The planner reads and inspects the source against the new Goal/current screen, then calls the ordinary `run_code` tool with that source and suitable JSON input. Saved files never execute automatically, and cannot authorize operations. The isolated interpreter still has **no filesystem access**, URI, Android object or file callback. Reading/saving files happens in the app process under the selected tree. A pause cancels queued storage work; a provider write already in progress may finish, while its stale callback cannot continue the Goal.
 
-**Disconnect folder** disables exports and library access without deleting files. Local history remains encrypted; workspace logs, programs, inputs and results are ordinary readable files. Do not store credentials in reusable programs or input data.
+**Disconnect folder** disables exports and returns to the private local library without deleting files. Local history remains encrypted. Exported logs, programs, inputs and results are ordinary readable files. Do not store credentials in reusable programs or input data.
 
 ## Screen observation and follow-up questions
 
 Both connections use the Responses API. The planner receives screen bounds and visible accessibility nodes. With fewer than three labeled nodes, 350 collected nodes, a SurfaceView or a TextureView, the host requests a screenshot automatically. Otherwise the planner can return `inspect_screen` to request an image on its next step. An image observation or failed capture omits that action from the schema. Visible password nodes suppress screenshot capture and their values are omitted. If capture fails and no nodes are available, the Goal pauses. The sandbox never receives image bytes.
 
-The top-level `ask_user` action puts one question in `text` (up to 500 characters). A pending question pauses the Goal and invalidates the previous generation. Replies are limited to 2,000 characters. The current question and draft are shared between the app and menu. Sending a reply adds one `user_answer` event to the planner history and resumes with a fresh observation. Stop discards the pending reply. Neither action is allowed in a macro.
+The top-level `ask_user` action puts one question in `text` (up to 500 characters). A pending question pauses the Goal and invalidates the previous generation. Replies are limited to 2,000 characters. The current question and draft are shared between the app and menu. The shared remember checkbox defaults to on. Turn it off to omit the text from saved answers and store a placeholder in the conversation. Sending a reply adds one `user_answer` event to the planner history and resumes with a fresh observation. Stop discards the pending reply. Neither action is allowed in a macro.
 
 For the optional live vision test, run `scripts/test-device.ps1 -PrepareVisionGoal` and open the test Activity with `adb shell am start -n dev.androiduse.tests/dev.androiduse.AutomationFixture --ez vision true`. Start the Goal in the floating menu. The number 47 is drawn on a canvas and absent from accessibility text. Answer 5 when asked. The expected result is `PASS: 52`. Restore the original draft with `scripts/test-device.ps1 -RestoreGoal`.
 

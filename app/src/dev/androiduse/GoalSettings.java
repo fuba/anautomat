@@ -12,8 +12,12 @@ final class GoalSettings {
   if(!p.contains("goal"))p.edit().putString("goal",c.getSharedPreferences("MainActivity",0).getString("goal",c.getSharedPreferences("floating",0).getString("draft",I18n.text(c,"default_goal")))).apply();
   return p;
  }
- static String goal(Context c){return prefs(c).getString("goal","");}
- static void goal(Context c,String text){prefs(c).edit().putString("goal",text).apply();}
+ static String key(Context c){
+  String job=WorkspaceBook.get(c).jobId();
+  return WorkspaceBook.DEFAULT.equals(job)?"goal":"goal-"+job;
+ }
+ static String goal(Context c){return prefs(c).getString(key(c),"");}
+ static void goal(Context c,String text){prefs(c).edit().putString(key(c),text).apply();}
  static int limit(Context c){return prefs(c).getInt("step-limit",0);}
  static EditText limitInput(Context context){
   int saved=limit(context);
@@ -41,9 +45,22 @@ final class GoalSettings {
   return input;
  }
  static void bind(EditText input){
-  SharedPreferences p=prefs(input.getContext());
-  SharedPreferences.OnSharedPreferenceChangeListener listener=(settings,key)->{if("goal".equals(key)){String text=settings.getString("goal","");if(!input.getText().toString().equals(text)){int cursor=input.getSelectionStart();input.setText(text);input.setSelection(Math.max(0,Math.min(cursor,text.length())));}}};
-  input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){if(!s.toString().equals(p.getString("goal","")))p.edit().putString("goal",s.toString()).apply();}public void afterTextChanged(Editable e){}});
-  input.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(listener);listener.onSharedPreferenceChanged(p,"goal");}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(listener);}});
+  Context c=input.getContext();
+  SharedPreferences p=prefs(c);
+  SharedPreferences.OnSharedPreferenceChangeListener listener=(settings,changed)->{
+   if("selected-job".equals(changed)||key(c).equals(changed)){
+    String text=goal(c);
+    if(!text.contentEquals(input.getText())){
+     int cursor=input.getSelectionStart();input.setText(text);
+     input.setSelection(Math.max(0,Math.min(cursor,text.length())));
+    }
+   }
+  };
+  input.addTextChangedListener(new TextWatcher(){
+   public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+   public void onTextChanged(CharSequence s,int start,int before,int count){if(!s.toString().equals(goal(c)))goal(c,s.toString());}
+   public void afterTextChanged(Editable e){}
+  });
+  input.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){p.registerOnSharedPreferenceChangeListener(listener);listener.onSharedPreferenceChanged(p,"selected-job");}public void onViewDetachedFromWindow(View v){p.unregisterOnSharedPreferenceChangeListener(listener);}});
  }
 }
