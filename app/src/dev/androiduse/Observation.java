@@ -16,13 +16,33 @@ final class Observation {
   return labels<3;
  }
  static JSONArray content(JSONObject observation)throws Exception{
+  // Keep the common request prefix stable. Only the model sees the sparse form,
+  // so Starlark programs can still read every original field by name.
   JSONObject data=new JSONObject();
+  for(String key:new String[]{"goal","apps","width","height","workspace_available","history"}){
+   if(observation.has(key))data.put(key,observation.get(key));
+  }
   for(java.util.Iterator<String> it=observation.keys();it.hasNext();){
-   String key=it.next();if(!key.equals("image"))data.put(key,observation.get(key));
+   String key=it.next();
+   if(key.equals("image")||data.has(key))continue;
+   data.put(key,key.equals("nodes")?compactNodes(observation.getJSONArray(key)):observation.get(key));
   }
   JSONArray content=new JSONArray().put(new JSONObject().put("type","input_text").put("text",data.toString()));
   if(observation.has("image"))content.put(new JSONObject().put("type","input_image").put("image_url","data:image/png;base64,"+observation.getString("image")));
   return content;
+ }
+ private static JSONArray compactNodes(JSONArray nodes)throws JSONException{
+  JSONArray result=new JSONArray();
+  for(int i=0;i<nodes.length();i++){
+   JSONObject node=nodes.getJSONObject(i),compact=new JSONObject();
+   for(java.util.Iterator<String> keys=node.keys();keys.hasNext();){
+    String key=keys.next();
+    Object value=node.get(key);
+    if(!"".equals(value)&&!Boolean.FALSE.equals(value))compact.put(key,value);
+   }
+   result.put(compact);
+  }
+  return result;
  }
  private Observation(){}
 }

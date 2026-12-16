@@ -19,7 +19,50 @@ public class AgentService extends AccessibilityService {
  public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(concealed)floating.conceal();}
  WebOverlay web;
  void closeWeb(){if(web!=null)web.close();}
- public void onAccessibilityEvent(AccessibilityEvent e){if(web!=null&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)web.changed();}
+ PendingObservation pendingObservation;
+ long lastScreenshot;
+ public void onAccessibilityEvent(AccessibilityEvent e){
+  boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+  if(web!=null&&window)web.changed();
+  PendingObservation pending=pendingObservation;
+  if(pending==null||e.getPackageName()==null)return;
+  String source=e.getPackageName().toString();
+  if(source.equals(getPackageName())&&!source.equals(lastObservation.optString("package")))return;
+  if(!window&&e.getEventType()!=AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+      &&e.getEventType()!=AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED&&e.getEventType()!=AccessibilityEvent.TYPE_VIEW_SCROLLED)return;
+  if(pending.settle.change(e.getEventTime(),SystemClock.uptimeMillis(),source,window))pending.schedule();
+ }
+ final class PendingObservation implements Runnable {
+  final int id;
+  final ScreenSettle settle;
+  long scheduled=-1;
+  PendingObservation(JSONObject action,int id){
+   this.id=id;
+   String type=action.optString("type");
+   String target=type.equals("launch")?action.optString("package"):action.optString("expect_package",lastObservation.optString("package"));
+   settle=new ScreenSettle(type,target,SystemClock.uptimeMillis());
+  }
+  void schedule(){
+   // A macro owns the clock until its final explicit delay has elapsed.
+   if(macro!=null)return;
+   long due=settle.due();
+   if(due<0||due==scheduled)return;
+   handler.removeCallbacks(this);
+   scheduled=due;
+   handler.postAtTime(this,due);
+  }
+  void completed(){
+   if(this!=pendingObservation||!running||generation!=id)return;
+   if(floating!=null)floating.reveal();
+   settle.finish(SystemClock.uptimeMillis());
+   schedule();
+  }
+  public void run(){
+   if(this!=pendingObservation||!running||generation!=id)return;
+   pendingObservation=null;
+   observe(id);
+  }
+ }
  public void onInterrupt(){closeWeb();stopGoal(I18n.text(AgentService.this,"interrupted"));}
  public void onDestroy(){closeWeb();if(instance==this){stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
  static final class Question {
@@ -57,12 +100,12 @@ public class AgentService extends AccessibilityService {
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
   closeWeb();wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
-  history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(this,"start_prefix")+g);observe(generation);
+  history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();archive().begin(g);log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
  }
  public void stopGoal(String reason){pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
  public void pauseGoal(String reason){if(!running)return;running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
  public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
- public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"continue_prefix")+goal);observe(generation);}
+ public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"continue_prefix")+goal);observeAfterComposer();}
  void tree(AccessibilityNodeInfo n,JSONArray out,int depth)throws Exception{
   if(n==null||depth>18||out.length()>=350)return;
   if(n.isVisibleToUser()){
@@ -80,10 +123,16 @@ public class AgentService extends AccessibilityService {
   }
   for(int i=0;i<n.getChildCount()&&out.length()<350;i++)tree(n.getChild(i),out,depth+1);
  }
+ void observeAfterComposer(){
+  // Let the composer and keyboard release focus before reading the target app.
+  int id=generation;
+  handler.postDelayed(()->observe(id),150);
+ }
  void observe(int id){
   if(!running||id!=generation)return;
+  boolean panel=floating!=null&&floating.panel!=null&&!floating.concealed;
   if(floating!=null)floating.conceal();
-  handler.postDelayed(()->capture(id),150);
+  handler.postDelayed(()->capture(id),panel?150:0);
  }
  void capture(int id){
   if(!running||id!=generation)return;
@@ -106,28 +155,43 @@ public class AgentService extends AccessibilityService {
    if(password||!Observation.needsImage(nodes,wantImage)){
     submitObservation(request,id,password?"unavailable":"nodes");return;
    }
+   // Re-read the tree (including the password check) after hiding the overlay
+   // or waiting for Android's screenshot rate limit.
+   long delay=lastScreenshot+350-SystemClock.uptimeMillis();
+   if(floating!=null&&floating.bubble.getVisibility()==View.VISIBLE){
+    floating.bubble.setVisibility(View.INVISIBLE);
+    delay=Math.max(delay,50);
+   }
+   if(delay>0){handler.postDelayed(()->capture(id),delay);return;}
    try{captureImage(request,id);}catch(RuntimeException unavailable){submitObservation(request,id,"unavailable");}
   }catch(Exception e){automationFailed(I18n.text(this,"observe_failed")+e.getMessage(),id);}
  }
  void captureImage(JSONObject request,int id){
-  if(floating!=null)floating.bubble.setVisibility(View.INVISIBLE);
+  long requested=SystemClock.uptimeMillis();
   takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
-   public void onFailure(int code){submitObservation(request,id,"unavailable");}
+   public void onFailure(int code){
+    if(code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT)lastScreenshot=requested;
+    submitObservation(request,id,"unavailable");
+   }
    public void onSuccess(ScreenshotResult r){
-    Bitmap raw=null,bitmap=null;
-    try{
-     if(!running||id!=generation)return;
-     raw=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace());
-     bitmap=raw.copy(Bitmap.Config.ARGB_8888,false);
-     ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-     if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException();
-     request.put("width",bitmap.getWidth()).put("height",bitmap.getHeight());
-     request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
-    }catch(Exception e){request.remove("image");}
-    finally{r.getHardwareBuffer().close();if(raw!=null)raw.recycle();if(bitmap!=null)bitmap.recycle();}
-    submitObservation(request,id,request.has("image")?"image":"unavailable");
+    lastScreenshot=requested;
+    new Thread(()->encodeImage(r,request,id),"Screen capture").start();
    }
   });
+ }
+ void encodeImage(ScreenshotResult r,JSONObject request,int id){
+  Bitmap raw=null,bitmap=null;
+  try{
+   if(!running||id!=generation)return;
+   raw=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace());
+   bitmap=raw.copy(Bitmap.Config.ARGB_8888,false);
+   ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+   if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException();
+   request.put("width",bitmap.getWidth()).put("height",bitmap.getHeight());
+   request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
+  }catch(Exception e){request.remove("image");}
+  finally{r.getHardwareBuffer().close();if(raw!=null)raw.recycle();if(bitmap!=null)bitmap.recycle();}
+  handler.post(()->submitObservation(request,id,request.has("image")?"image":"unavailable"));
  }
  void submitObservation(JSONObject request,int id,String vision){
   if(!running||id!=generation)return;
@@ -152,12 +216,33 @@ public class AgentService extends AccessibilityService {
   }catch(Exception e){automationFailed(I18n.text(this,"observe_failed")+e.getMessage(),id);}
  }
  void send(JSONObject request,int id,DirectPlanner current){if(current==null)return;try{JSONObject action=current.next(request,(kind,text)->handler.post(()->{if(!running||generation!=id)return;if(kind.equals("summary_done")){if(!text.trim().isEmpty())log(I18n.text(AgentService.this,"thinking_prefix")+text);}else if(kind.equals("phase")){log(I18n.text(AgentService.this,text));}else if(android.os.SystemClock.uptimeMillis()-lastProgress>500){progress(I18n.text(AgentService.this,"thinking_prefix")+text);lastProgress=android.os.SystemClock.uptimeMillis();}}));handler.post(()->{if(running&&generation==id){wantImage=false;retries.reset();execute(action,id);}});}catch(Exception e){handler.post(()->{if(running&&generation==id)inferenceFailed(e,id);});}}
- void inferenceFailed(Exception error,int id){if(!running||generation!=id)return;String reason=I18n.text(this,"inference_failed")+Connections.get(this).message(error,planner!=null&&planner.api);long delay=retries.nextDelay(error);if(delay>=0&&!budget.exhausted(GoalSettings.limit(this))){log(reason+"\n"+I18n.text(this,"retry_inference",retries.attempts(),InferenceRetry.MAX_RETRIES,(int)((delay+999)/1000)));handler.postDelayed(()->{if(running&&generation==id)observe(id);},delay);}else{pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));if(floating!=null)floating.reveal();}}
- void execute(JSONObject a,int id){if(!running||id!=generation)return;if(floating!=null)floating.conceal();handler.postDelayed(()->executeNow(a,id),150);}
+ void inferenceFailed(Exception error,int id){
+  if(!running||generation!=id)return;
+  if(error instanceof PlannerAction.Rejected){
+   retries.reset();wantImage=false;
+   replan(id,"action_failed",failure(((PlannerAction.Rejected)error).tool,"rejected",error.getMessage()));
+   return;
+  }
+  String reason=I18n.text(this,"inference_failed")+Connections.get(this).message(error,planner!=null&&planner.api);long delay=retries.nextDelay(error);if(delay>=0&&!budget.exhausted(GoalSettings.limit(this))){log(reason+"\n"+I18n.text(this,"retry_inference",retries.attempts(),InferenceRetry.MAX_RETRIES,(int)((delay+999)/1000)));handler.postDelayed(()->{if(running&&generation==id)observe(id);},delay);}else{pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));if(floating!=null)floating.reveal();}}
+ void execute(JSONObject a,int id){
+  if(!running||id!=generation)return;
+  String type=a.optString("type");
+  if((!MacroPlan.TYPES.contains(type)&&!type.equals("macro"))||type.equals("wait")){executeNow(a,id);return;}
+  beforeInput(a,id,()->executeNow(a,id));
+ }
+ void beforeInput(JSONObject action,int id,Runnable task){
+  if(floating==null){task.run();return;}
+  boolean panel=floating.panel!=null&&!floating.concealed;
+  boolean gesture=MacroPlan.gestureDuration(action)>0;
+  floating.conceal();
+  if(gesture)floating.bubble.setVisibility(View.INVISIBLE);
+  long delay=panel?150:gesture?50:0;
+  handler.postDelayed(()->{if(running&&generation==id)task.run();},delay);
+ }
  void remember(JSONObject event){history.put(event);while(history.length()>40||(history.length()>1&&history.toString().length()>262144))history.remove(0);}
  void logSource(String code){for(int offset=0;offset<code.length();offset+=7000)RunLog.get(this).add("Starlark "+(offset/7000+1)+"/"+((code.length()+6999)/7000)+"\n"+code.substring(offset,Math.min(code.length(),offset+7000)));}
  void executeNow(JSONObject a,int id){
-  if(!running||id!=generation){if(floating!=null)floating.reveal();return;}
+  if(!running||id!=generation)return;
   try{String type=a.getString("type");
    if(type.equals("show_overlay")){
     OverlayPlan plan=new OverlayPlan(a,screenWidth,screenHeight);
@@ -177,8 +262,12 @@ public class AgentService extends AccessibilityService {
    if(type.equals("run_code")){runCode(a,id);return;}
    if(type.equals("list_macros")||type.equals("read_macro")||type.equals("save_macro")){workspace(a,id);return;}
    if(type.equals("macro")){runMacro(new MacroPlan(a.getJSONArray("actions"),screenWidth,screenHeight),id);return;}
-   performPrimitive(a,id,()->{if(floating!=null)floating.reveal();if(running&&generation==id)handler.postDelayed(()->observe(id),1000);},error->{if(floating!=null)floating.reveal();if(running&&generation==id)pauseGoal(I18n.text(this,"action_failed")+error);});
-  }catch(Exception e){automationFailed(I18n.text(this,"action_failed")+e.getMessage(),id);}
+   pendingObservation=new PendingObservation(a,id);
+   performPrimitive(a,id,pendingObservation::completed,error->replan(id,"action_failed",failure(type,"failed",error)));
+  }catch(Exception e){
+   if("macro".equals(a.optString("type")))replan(id,"macro_failed",failure("macro","rejected",e.getMessage()));
+   else automationFailed(I18n.text(this,"action_failed")+e.getMessage(),id);
+  }
  }
  void performPrimitive(JSONObject a,int id,Runnable success,java.util.function.Consumer<String> failure){
   if(!running||id!=generation)return;
@@ -199,22 +288,40 @@ public class AgentService extends AccessibilityService {
   if(floating!=null)floating.reveal();log(I18n.text(this,"sandbox_running"));logSource(action.getString("code"));String trace=archive().recordCode(step,action);sandboxTrace=trace;SandboxClient current=new SandboxClient(this);sandbox=current;
   current.run(action.getString("code"),action.isNull("input")?"{}":action.getString("input"),lastObservation.toString(),sandboxState.toString(),(result,error)->{
    if(!running||generation!=id||sandbox!=current)return;sandbox=null;sandboxTrace="";
-   try{if(result==null){JSONObject failed=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","failed").put("error",error);remember(failed);archive().artifact(trace+".result.json","application/json",failed.toString(2));automationFailed(I18n.text(this,"sandbox_failed")+error,id);return;}
-    JSONObject state=result.getJSONObject("state");if(state.toString().length()>SandboxEngine.MAX_STATE)throw new Exception("Sandbox state too large");JSONArray actions=result.getJSONArray("actions");MacroPlan plan=actions.length()==0?null:new MacroPlan(actions,screenWidth,screenHeight);
-    sandboxState=new JSONObject(state.toString());JSONObject record=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","completed").put("result",result.get("result")).put("logs",result.getString("logs")).put("macro_actions",actions.length());remember(record);log(I18n.text(this,"sandbox_result")+result.get("result"));if(!result.getString("logs").isEmpty())log(result.getString("logs").trim());
+   if(result==null){codeFailure(id,trace,"failed",error);return;}
+   MacroPlan plan;
+   try{
+    JSONObject state=result.getJSONObject("state");
+    if(state.toString().length()>SandboxEngine.MAX_STATE)throw new IOException("Sandbox state too large");
+    JSONArray actions=result.getJSONArray("actions");
+    plan=actions.length()==0?null:new MacroPlan(actions,screenWidth,screenHeight);
+    JSONObject record=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","completed")
+        .put("result",result.get("result")).put("logs",result.getString("logs")).put("macro_actions",actions.length());
+    sandboxState=new JSONObject(state.toString());
+    remember(record);
+    log(I18n.text(this,"sandbox_result")+result.get("result"));
+    if(!result.getString("logs").isEmpty())log(result.getString("logs").trim());
     archive().artifact(trace+".result.json","application/json",result.toString(2));
-    if(plan!=null)runMacro(plan,id,trace);else handler.postDelayed(()->observe(id),150);
-   }catch(Exception e){try{archive().artifact(trace+".result.json","application/json",new JSONObject().put("status","rejected").put("error",String.valueOf(e.getMessage())).toString());}catch(JSONException ignored){}automationFailed(I18n.text(this,"sandbox_failed")+e.getMessage(),id);}
+   }catch(Exception e){codeFailure(id,trace,"rejected",e.getMessage());return;}
+   if(plan!=null)runMacro(plan,id,trace);else observe(id);
   });
+ }
+ void codeFailure(int id,String trace,String status,String error){
+  JSONObject record=failure("run_code",status,error);
+  archive().artifact(trace+".result.json","application/json",record.toString());
+  replan(id,"sandbox_failed",record);
  }
  void workspace(JSONObject action,int id)throws Exception{
   if(!AutomationSettings.codeEnabled(this))throw new Exception(I18n.text(this,"sandbox_disabled"));
   if(floating!=null)floating.reveal();
   archive().workspace(action,()->running&&generation==id, (result,error)->handler.post(()->{
    if(!running||generation!=id)return;
-   try{JSONObject record=new JSONObject().put("type","tool_result").put("tool",action.getString("type")).put("status",result==null?"failed":"completed");
-    if(result==null)record.put("error",error);else record.put("result",result);remember(record);archive().artifact("step-"+step+"-"+java.util.UUID.randomUUID().toString().substring(0,8)+".workspace.json","application/json",record.toString());
-    if(result==null){automationFailed(I18n.text(this,"workspace_failed")+error,id);return;}
+   try{
+    String tool=action.getString("type");
+    JSONObject record=result==null?failure(tool,"failed",error):new JSONObject().put("type","tool_result").put("tool",tool).put("status","completed").put("result",result);
+    archive().artifact("step-"+step+"-"+java.util.UUID.randomUUID().toString().substring(0,8)+".workspace.json","application/json",record.toString());
+    if(result==null){replan(id,"workspace_failed",record);return;}
+    remember(record);
     log(I18n.text(this,"workspace_completed")+action.getString("type")+(action.isNull("name")?"":" • "+action.optString("name")));observe(id);
    }catch(Exception e){automationFailed(I18n.text(this,"workspace_failed")+e.getMessage(),id);}
   }));
@@ -225,15 +332,56 @@ public class AgentService extends AccessibilityService {
   MacroExecution run=new MacroExecution(plan,new MacroExecution.Driver(){
    public String packageName(){AccessibilityNodeInfo root=getRootInActiveWindow();return root==null?"":String.valueOf(root.getPackageName());}
    public boolean containsText(String text){return visibleText(getRootInActiveWindow(),text,0,new int[1]);}
-   public void perform(JSONObject action,Runnable success,java.util.function.Consumer<String> failure){if(!running||generation!=id)return;log(I18n.text(AgentService.this,"macro_progress",current[0].completed+1,plan.count)+" • "+action.optString("type"));if(floating==null){performPrimitive(action,id,success,failure);return;}floating.conceal();handler.postDelayed(()->{if(!running||generation!=id)return;performPrimitive(action,id,()->{if(!running||generation!=id)return;floating.reveal();success.run();},error->{if(!running||generation!=id)return;floating.reveal();failure.accept(error);});},60);}
-  },(task,delay)->handler.postDelayed(()->{if(running&&generation==id)task.run();},delay),SystemClock::uptimeMillis,result->{
-   if(macro!=current[0]||!running||generation!=id)return;macro=null;macroTrace="";remember(result);archive().artifact(trace+".execution.json","application/json",result.toString());if(floating!=null)floating.reveal();
-   if(result.optString("status").equals("completed")){log(I18n.text(this,"macro_completed",plan.count));handler.postDelayed(()->observe(id),300);}else automationFailed(I18n.text(this,"macro_failed")+result.optString("error"),id);
+   public void perform(JSONObject action,Runnable success,java.util.function.Consumer<String> failure){
+    if(!running||generation!=id)return;
+    log(I18n.text(AgentService.this,"macro_progress",current[0].completed+1,plan.count)+" • "+action.optString("type"));
+    beforeInput(action,id,()->{
+     if(macro!=current[0])return;
+     if(current[0].completed+1==plan.count)pendingObservation=new PendingObservation(action,id);
+     performPrimitive(action,id,()->{
+      if(!running||generation!=id||macro!=current[0])return;
+      if(floating!=null)floating.reveal();
+      if(pendingObservation!=null)pendingObservation.settle.finish(SystemClock.uptimeMillis());
+      success.run();
+     },failure);
+    });
+   }
+  },new MacroExecution.Scheduler(){
+   public void post(Runnable task,long delay){handler.postDelayed(task,delay);}
+   public void remove(Runnable task){handler.removeCallbacks(task);}
+  },SystemClock::uptimeMillis,result->{
+   if(macro!=current[0]||!running||generation!=id)return;macro=null;macroTrace="";archive().artifact(trace+".execution.json","application/json",result.toString());if(floating!=null)floating.reveal();
+   if(result.optString("status").equals("completed")){
+    remember(result);
+    log(I18n.text(this,"macro_completed",plan.count));
+    pendingObservation.settle.limit(SystemClock.uptimeMillis()+300);
+    pendingObservation.schedule();
+   }else replan(id,"macro_failed",result);
   });current[0]=run;macro=run;run.start();
  }
  static boolean visibleText(AccessibilityNodeInfo node,String expected,int depth,int[] count){if(node==null||depth>18||count[0]++>=350)return false;try{if(node.isVisibleToUser()){CharSequence text=node.getText(),description=node.getContentDescription();if((text!=null&&text.toString().contains(expected))||(description!=null&&description.toString().contains(expected)))return true;}for(int i=0;i<node.getChildCount();i++)if(visibleText(node.getChild(i),expected,depth+1,count))return true;}catch(RuntimeException ignored){}return false;}
+ static JSONObject failure(String tool,String status,String error){
+  String message=error==null||error.isEmpty()?"Operation failed":error;
+  try{
+   return new JSONObject().put("type","tool_result").put("tool",tool).put("status",status)
+       .put("error",message.substring(0,Math.min(512,message.length())));
+  }catch(JSONException impossible){throw new IllegalStateException(impossible);}
+ }
+ void replan(int id,String label,JSONObject result){
+  if(!running||generation!=id)return;
+  clearPendingObservation();
+  remember(result);
+  if(floating!=null)floating.reveal();
+  log(I18n.text(this,label)+result.optString("error"));
+  observe(id);
+ }
  void automationFailed(String reason,int id){if(!running||generation!=id)return;if(floating!=null)floating.reveal();pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));}
- void cancelAutomation(String reason){if(sandbox!=null){SandboxClient old=sandbox;sandbox=null;old.cancel();try{JSONObject result=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","cancelled").put("error",reason);remember(result);if(!sandboxTrace.isEmpty())archive().artifact(sandboxTrace+".result.json","application/json",result.toString());}catch(JSONException ignored){}sandboxTrace="";}if(macro!=null){MacroExecution old=macro;macro=null;JSONObject result=old.cancel(reason);remember(result);if(!macroTrace.isEmpty())archive().artifact(macroTrace+".execution.json","application/json",result.toString());macroTrace="";}if(floating!=null)floating.reveal();}
+ void clearPendingObservation(){
+  if(pendingObservation!=null){handler.removeCallbacks(pendingObservation);pendingObservation=null;}
+ }
+ void cancelAutomation(String reason){
+  clearPendingObservation();
+  if(sandbox!=null){SandboxClient old=sandbox;sandbox=null;old.cancel();try{JSONObject result=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","cancelled").put("error",reason);remember(result);if(!sandboxTrace.isEmpty())archive().artifact(sandboxTrace+".result.json","application/json",result.toString());}catch(JSONException ignored){}sandboxTrace="";}if(macro!=null){MacroExecution old=macro;macro=null;JSONObject result=old.cancel(reason);remember(result);if(!macroTrace.isEmpty())archive().artifact(macroTrace+".execution.json","application/json",result.toString());macroTrace="";}if(floating!=null)floating.reveal();}
  android.accessibilityservice.InputMethod.AccessibilityInputConnection inputConnection()throws Exception{if(Build.VERSION.SDK_INT<33)throw new Exception(I18n.text(this,"input_method_requires_13"));android.accessibilityservice.InputMethod method=getInputMethod();android.accessibilityservice.InputMethod.AccessibilityInputConnection connection=method==null?null:method.getCurrentInputConnection();if(connection==null)throw new Exception(I18n.text(this,"input_connection_missing"));return connection;}
  void global(int a)throws Exception{if(!performGlobalAction(a))throw new Exception("global action rejected");}
 }

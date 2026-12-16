@@ -31,7 +31,77 @@ public final class ProtocolTest {
   for(String host:new String[]{"http://github.com/a","https://github.com.evil.example/a","https://user@github.com/a","https://github.com:444/a","https://evil.example/a","file:///a"})check(!UpdatePolicy.trusted(host));
   check(UpdatePolicy.trusted(UpdatePolicy.API));check(UpdatePolicy.trusted("https://release-assets.githubusercontent.com/a?token=example"));
  }
+ static void settleTests(){
+  ScreenSettle tap=new ScreenSettle("tap","app",100);
+  check(!tap.change(99,120,"app",false)&&!tap.change(110,120,"keyboard",false));
+  check(tap.change(110,120,"app",false)&&tap.due()==-1);
+  tap.finish(200);
+  check(tap.due()==300);
+  check(tap.change(260,270,"other",true)&&tap.due()==350);
+  check(tap.change(1180,1190,"other",true)&&tap.due()==1200);
+  ScreenSettle launch=new ScreenSettle("launch","new",0);
+  launch.finish(10);
+  check(!launch.change(50,50,"old",true)&&launch.due()==1010);
+  check(launch.change(50,50,"new",true)&&launch.due()==230);
+  ScreenSettle wait=new ScreenSettle("wait","app",0);
+  wait.finish(10);
+  check(!wait.change(20,30,"app",true)&&wait.due()==1010);
+  ScreenSettle text=new ScreenSettle("text","app",0);
+  text.finish(10);
+  check(text.due()==360&&text.change(20,30,"app",false)&&text.due()==75);
+  ScreenSettle last=new ScreenSettle("tap_target","app",100);
+  last.finish(110);
+  last.limit(510);
+  check(last.due()==510&&last.change(250,260,"app",false)&&last.due()==340);
+  check(last.change(480,490,"app",false)&&last.due()==510);
+ }
+ static void plannerTests()throws Exception{
+  JSONObject node=new JSONObject().put("text","Sample").put("description","").put("hint","").put("id","")
+    .put("bounds","[0,0][50,90]").put("editable",true).put("clickable",false);
+  JSONObject observation=new JSONObject().put("width",100).put("height",120).put("package","app.test")
+    .put("vision","nodes").put("nodes",new JSONArray().put(node).put(new JSONObject().put("password",true)));
+  JSONObject wire=new JSONObject(Observation.content(observation).getJSONObject(0).getString("text"));
+  JSONObject first=wire.getJSONArray("nodes").getJSONObject(0);
+  check(first.getBoolean("editable")&&first.getString("text").equals("Sample")&&first.has("bounds"));
+  check(!first.has("hint")&&!first.has("clickable")&&node.has("hint")&&node.has("clickable"));
+  check(wire.getJSONArray("nodes").getJSONObject(1).getBoolean("password"));
+  for(boolean code:new boolean[]{false,true})for(boolean vision:new boolean[]{false,true}){
+   JSONObject schema=PlannerAction.schema(code,vision);
+   JSONArray variants=schema.getJSONObject("properties").getJSONObject("action").getJSONArray("anyOf");
+   java.util.Set<String> types=new java.util.HashSet<>();
+   for(int i=0;i<variants.length();i++){
+    JSONObject properties=variants.getJSONObject(i).getJSONObject("properties");
+    JSONArray choices=properties.getJSONObject("type").getJSONArray("enum");
+    for(int j=0;j<choices.length();j++){
+     String type=choices.getString(j);
+     check(types.add(type));
+     if(type.equals("tap"))check(properties.length()==4&&properties.has("x")&&properties.has("y"));
+     if(type.equals("done"))check(properties.length()==2&&properties.has("reason"));
+    }
+   }
+   check(types.containsAll(MacroPlan.TYPES)&&types.contains("macro")&&types.contains("show_overlay"));
+   check(types.contains("inspect_screen")==vision&&types.contains("run_code")==code);
+  }
+  String fill="{\"action\":{\"type\":\"fill\",\"target\":\"Sample\",\"text\":\"A\",\"reason\":\"Enter\"}}";
+  JSONObject delayed=new JSONObject().put("type","macro").put("reason","Wait").put("actions",new JSONArray().put(new JSONObject().put("type","wait").put("delay_ms",60000)));
+  JSONObject envelope=new JSONObject().put("action",delayed);
+  check(PlannerAction.decode(envelope.toString(),observation).getJSONArray("actions").getJSONObject(0).getLong("delay_ms")==60000);
+  delayed.getJSONArray("actions").getJSONObject(0).put("delay_ms",-1);
+  try{PlannerAction.decode(envelope.toString(),observation);throw new AssertionError("Invalid delay accepted");}
+  catch(PlannerAction.Rejected e){check(e.tool.equals("macro")&&e.getMessage().contains("delay_ms"));}
+  check(PlannerAction.decode(fill,observation).getString("expect_package").equals("app.test"));
+  JSONObject batch=new JSONObject().put("type","macro").put("reason","Submit").put("actions",
+    new JSONArray().put(new JSONObject().put("type","tap_target").put("target","Verify").put("expect_package","app.test")));
+  check(PlannerAction.decode(new JSONObject().put("action",batch).toString(),observation)
+    .getJSONArray("actions").getJSONObject(0).getString("reason").isEmpty());
+  reject(()->PlannerAction.decode("{action:{type:\"tap\",x:100,y:5,reason:\"Test\"}}",observation));
+  reject(()->PlannerAction.decode("{action:{type:\"done\",reason:\"ok\"},extra:1}",observation));
+  reject(()->PlannerAction.decode("{action:{type:\"inspect_screen\",reason:\"Test\"}}",observation.put("vision","image")));
+  reject(()->PlannerAction.decode(fill,observation.put("package","")));
+ }
  public static void main(String[] args)throws Exception{
+  plannerTests();
+  settleTests();
   JSONObject overlay=new JSONObject().put("type","show_overlay").put("package","dev.androiduse.tests").put("reason","Caption").put("mode","pass_through").put("html","<div>Translate</div>");
   check(Protocol.validateAction(overlay,900,1600)==overlay);
   for(String html:new String[]{"","<script>1</script>","<input>","<MeTa http-equiv=refresh>","<iframe>","<audio autoplay>","<img src='https://example.org'>","x".repeat(24001)})
@@ -137,7 +207,7 @@ public final class ProtocolTest {
   String hidden="data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"PRIVATE_REASONING\"}\n\n";
   check(Protocol.readResponse(new StringReader(publicSummary+hidden+delta+completed),u->{},(kind,value)->progress.add(kind+":"+value)).equals("hello"));
   check(progress.contains("summary:Checking screen"));check(progress.contains("summary_done:Screen checked"));check(progress.stream().noneMatch(v->v.contains("PRIVATE_REASONING")));check(progress.stream().noneMatch(v->v.contains("hello")));
-  StepBudget budget=new StepBudget();for(int i=0;i<99;i++)budget.consume();check(!budget.exhausted(100));budget.consume();check(budget.exhausted(100));check(!budget.exhausted(101));budget.renew();check(!budget.exhausted(1));budget.consume();check(budget.exhausted(1));
+  StepBudget budget=new StepBudget();for(int i=0;i<10000;i++)budget.consume();check(!budget.exhausted(0)&&budget.exhausted(100));budget.renew();for(int i=0;i<99;i++)budget.consume();check(!budget.exhausted(100));budget.consume();check(budget.exhausted(100));check(!budget.exhausted(101));budget.renew();check(!budget.exhausted(1));budget.consume();check(budget.exhausted(1));
   check(LogFormat.compact("  one\n\n\n two  ").equals("one\n two"));check(LogFormat.filename("Open Settings! Detailed steps",new java.util.Date(0)).equals("1970-01-01_09-00-00-000_Open Settings.txt"));check(!LogFormat.filename("a/b:c*?",new java.util.Date()).contains("/"));check(LogFormat.filename("",new java.util.Date()).endsWith("_Goal.txt"));
   check(LogFormat.compact("A"+"\t".repeat(100000)+"\n\nB").equals("A\nB"));
   System.out.println("PASS: "+passed+" OAuth / JWT / SSE / action / usage / progress checks");

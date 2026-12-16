@@ -52,7 +52,8 @@
  <string name="accessibility_required">Enable this app in Accessibility settings</string>
  <string name="model_save_failed">Could not save model selection</string>
  <string name="step_limit">Step limit</string>
- <string name="positive_integer">Enter a whole number greater than zero</string>
+ <string name="unlimited">Unlimited</string>
+ <string name="invalid_step_limit">Enter 0 for unlimited or a whole number up to 2147483647</string>
  <string name="clear_log">Clear log</string>
  <string name="stop_cancel">Stop / Cancel sign-in</string>
  <string name="user_stopped">Stopped by user</string>

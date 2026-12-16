@@ -47,7 +47,7 @@ func TestCodeStateAndQueuedUI(t *testing.T) {
 func TestUICommands(t *testing.T) {
 	result := run(t, `def main():
     ui.tap_at(1.5, 2)
-    ui.long_press_at(3, 4, delay_ms=200)
+    ui.long_press_at(3, 4, delay_ms=60000)
     ui.swipe(1, 2, 3, 4)
     ui.text("replace")
     ui.input_text("append")
@@ -59,11 +59,14 @@ func TestUICommands(t *testing.T) {
     ui.recents()
     ui.notifications()
     ui.quick_settings()
-    ui.wait(500)
+    ui.wait(3000000000)
     return None
 `)
 	actions := result["actions"].([]any)
 	if len(actions) != 14 {
+		t.Fatal(actions)
+	}
+	if actions[1].(map[string]any)["delay_ms"] != float64(60000) || actions[13].(map[string]any)["delay_ms"] != float64(3000000000) {
 		t.Fatal(actions)
 	}
 	if actions[0].(map[string]any)["x"] != 1.5 {

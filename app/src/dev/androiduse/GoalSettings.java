@@ -14,7 +14,32 @@ final class GoalSettings {
  }
  static String goal(Context c){return prefs(c).getString("goal","");}
  static void goal(Context c,String text){prefs(c).edit().putString("goal",text).apply();}
- static int limit(Context c){return prefs(c).getInt("step-limit",100);}
+ static int limit(Context c){return prefs(c).getInt("step-limit",0);}
+ static EditText limitInput(Context context){
+  int saved=limit(context);
+  EditText input=Ui.input(context,saved==0?"":String.valueOf(saved));
+  input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+  input.setSingleLine(true);
+  input.setHint(I18n.text(context,"unlimited"));
+  input.addTextChangedListener(new TextWatcher(){
+   public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+   public void onTextChanged(CharSequence s,int start,int before,int count){
+    try{
+     int value=s.length()==0?0:Integer.parseInt(s.toString());
+     if(value<0)throw new NumberFormatException();
+     SharedPreferences.Editor editor=prefs(context).edit();
+     if(value==0)editor.remove("step-limit");else editor.putInt("step-limit",value);
+     editor.apply();
+     input.setError(null);
+    }catch(NumberFormatException e){input.setError(I18n.text(context,"invalid_step_limit"));}
+   }
+   public void afterTextChanged(Editable e){}
+  });
+  input.setOnFocusChangeListener((view,focused)->{
+   if(!focused&&limit(context)==0&&input.getError()==null)input.setText("");
+  });
+  return input;
+ }
  static void bind(EditText input){
   SharedPreferences p=prefs(input.getContext());
   SharedPreferences.OnSharedPreferenceChangeListener listener=(settings,key)->{if("goal".equals(key)){String text=settings.getString("goal","");if(!input.getText().toString().equals(text)){int cursor=input.getSelectionStart();input.setText(text);input.setSelection(Math.max(0,Math.min(cursor,text.length())));}}};

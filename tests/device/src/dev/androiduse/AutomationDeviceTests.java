@@ -35,11 +35,66 @@ public final class AutomationDeviceTests extends Instrumentation {
   if(!observed.await(20,TimeUnit.SECONDS))throw new AssertionError("Sandbox-to-macro integration timed out");
   runOnMainSync(()->{Harness h=service[0];if(!h.actions.equals("text:text:press_enter:")||h.sandboxState.optInt("computed")!=42||h.observations!=1||h.macro!=null)throw new AssertionError("Sandbox macro/state integration failed");h.running=false;h.generation++;});
   runOnMainSync(()->{try{Harness h=new Harness();h.attach(getTargetContext());h.running=true;h.generation=1;h.screenWidth=900;h.screenHeight=1600;h.hold=true;h.runMacro(new MacroPlan(new JSONArray("[{type:'home'},{type:'back'}]"),900,1600),1);h.pauseGoal("test pause");h.pending.run();if(!h.actions.equals("home:")||!h.paused||h.macro!=null||h.history.optJSONObject(h.history.length()-1).optInt("completed")!=0)throw new AssertionError("Paused macro continued");h.running=false;h.generation++;}catch(Exception e){throw new RuntimeException(e);}});
+  recoveryTests();
   libraryTests();
   targetTests(activity);
   runOnMainSync(activity::finish);
-  result.putString("stream","PASS: isolated UID process, on-device Starlark/UTF-8/JSON/state, unavailable API rejection, execution and memory limits, cancellation, code-to-macro execution, saved macro reuse across Goals, unique UI targets and pause without replay\n");
+  result.putString("stream","PASS: isolated UID process, on-device Starlark/UTF-8/JSON/state, unavailable API rejection, execution and memory limits, cancellation, code-to-macro execution, error feedback and long waits, saved macro reuse across Goals, unique UI targets and pause without replay\n");
  }catch(Throwable e){code=1;result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");}finally{try{cleanupArchive();}catch(Exception e){code=1;result.putString("stream","FAIL: test archive cleanup: "+e.getMessage()+"\n");}}finish(code,result);}
+ void recoveryTests()throws Exception{
+  Harness[] services={null};
+  runOnMainSync(()->{
+   Harness h=new Harness();services[0]=h;h.attach(getTargetContext());
+   h.running=true;h.generation=1;h.screenWidth=900;h.screenHeight=1600;
+   try{
+    h.lastObservation=new JSONObject().put("width",900).put("height",1600).put("package","dev.androiduse.tests");
+    JSONObject invalid=new JSONObject().put("type","macro").put("reason","Wait").put("actions",new JSONArray("[{type:'wait',delay_ms:-1}]"));
+    PlannerAction.decode(new JSONObject().put("action",invalid).toString(),h.lastObservation);
+    throw new AssertionError("Invalid macro accepted");
+   }catch(PlannerAction.Rejected e){h.inferenceFailed(e,1);}
+   catch(Exception e){throw new RuntimeException(e);}
+  });
+  Harness h=services[0];
+  checkFeedback(h,1,"macro","rejected","delay_ms");
+  for(String source:new String[]{"    fail(\"try another approach\")","    ui.wait(-1)"}){
+   CountDownLatch again=new CountDownLatch(1);int expected=h.observations+1;
+   JSONObject action=new JSONObject().put("type","run_code").put("reason","Test feedback")
+       .put("code","def main():\n    state[\"invalid\"] = True\n    ui.home()\n"+source+"\n");
+   runOnMainSync(()->{h.done=again;h.execute(action,1);});
+   if(!again.await(20,TimeUnit.SECONDS))throw new AssertionError("No new observation after error");
+   boolean failed=source.contains("fail");
+   checkFeedback(h,expected,"run_code",failed?"failed":"rejected",failed?"try another approach":"delay_ms");
+   if(h.sandboxState.has("invalid")||!h.actions.isEmpty())throw new AssertionError("Rejected code changed state or executed a partial batch");
+  }
+  CountDownLatch corrected=new CountDownLatch(1);
+  JSONObject fixed=new JSONObject().put("type","run_code").put("reason","Correct the delay")
+      .put("code","def main():\n    ui.wait(2100)\n    ui.enter()\n");
+  long start=SystemClock.uptimeMillis();
+  runOnMainSync(()->{h.done=corrected;h.execute(fixed,1);});
+  if(!corrected.await(20,TimeUnit.SECONDS)||SystemClock.uptimeMillis()-start<2100||!h.actions.equals("wait:press_enter:")||!h.running||h.observations!=4)throw new AssertionError("Corrected action did not finish");
+  CountDownLatch partial=new CountDownLatch(1);
+  MacroPlan guarded=new MacroPlan(new JSONArray("[{type:'home',delay_ms:0},{type:'back',expect_package:'wrong.app'},{type:'home'}]"),900,1600);
+  runOnMainSync(()->{h.done=partial;h.runMacro(guarded,1);});
+  if(!partial.await(3,TimeUnit.SECONDS))throw new AssertionError("Guard failure paused the Goal");
+  checkFeedback(h,5,"macro","failed","guard");
+  if(h.history.getJSONObject(h.history.length()-1).getInt("completed")!=1||!h.actions.equals("wait:press_enter:home:"))throw new AssertionError("Incorrect partial batch state");
+  MacroPlan slow=new MacroPlan(new JSONArray("[{type:'wait',delay_ms:60000},{type:'home'}]"),900,1600);
+  runOnMainSync(()->{
+   h.runMacro(slow,1);h.pauseGoal("Pause while waiting");
+   if(!h.paused||h.macro!=null||h.observations!=5||!h.actions.endsWith("home:wait:"))throw new AssertionError("Long wait was not cancelled");
+   h.replan(1,"action_failed",AgentService.failure("wait","failed","stale"));
+   if(h.observations!=5||!h.history.optJSONObject(h.history.length()-1).optString("status").equals("cancelled"))throw new AssertionError("Stale failure after pause");
+  });
+ }
+ void checkFeedback(Harness h,int count,String tool,String status,String detail)throws Exception{
+  if(!h.running||h.paused||h.observations!=count||h.pendingObservation!=null||h.macro!=null)throw new AssertionError("Tool failure did not trigger one fresh observation");
+  JSONObject observation=new JSONObject(h.lastObservation.toString()).put("history",h.history);
+  JSONObject body=new DirectPlanner(getTargetContext(),new UsageMeter()).request(observation);
+  String input=body.getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0).getString("text");
+  JSONArray history=new JSONObject(input).getJSONArray("history");
+  JSONObject feedback=history.getJSONObject(history.length()-1);
+  if(!feedback.getString("type").equals("tool_result")||!feedback.getString("tool").equals(tool)||!feedback.getString("status").equals(status)||!feedback.getString("error").contains(detail))throw new AssertionError("Missing planner feedback for "+tool);
+ }
  void targetTests(Activity activity)throws Exception{
   android.widget.EditText[] field={null};android.widget.TextView[] outcome={null};
   runOnMainSync(()->{android.widget.LinearLayout layout=new android.widget.LinearLayout(activity);layout.setOrientation(1);layout.setPadding(24,64,24,24);

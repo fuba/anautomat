@@ -52,7 +52,8 @@
  <string name="accessibility_required">Accessibility の anautomat を有効にしてください</string>
  <string name="model_save_failed">モデル選択を保存できません</string>
  <string name="step_limit">ステップ上限</string>
- <string name="positive_integer">1 以上の整数を入力してください</string>
+ <string name="unlimited">無制限</string>
+ <string name="invalid_step_limit">0（無制限）から 2147483647 までの整数を入力してください</string>
  <string name="clear_log">ログを消去</string>
  <string name="stop_cancel">停止 / サインインをキャンセル</string>
  <string name="user_stopped">ユーザーが停止しました</string>

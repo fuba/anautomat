@@ -202,7 +202,7 @@ func (api *invocation) command(name string) func(*starlark.Thread, *starlark.Bui
 			app, _ = starlark.AsString(value)
 		}
 		var x, y, x2, y2 pixel
-		delay := 100
+		delay := int64(100)
 		if name == "launch" {
 			delay = 700
 		}
@@ -244,7 +244,7 @@ func (api *invocation) command(name string) func(*starlark.Thread, *starlark.Bui
 			kind = "press_enter"
 		}
 		put("type", starlark.String(kind))
-		put("delay_ms", starlark.MakeInt(delay))
+		put("delay_ms", starlark.MakeInt64(delay))
 		if app != "" {
 			put("expect_package", starlark.String(app))
 		}

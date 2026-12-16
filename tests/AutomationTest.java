@@ -30,6 +30,7 @@ public final class AutomationTest {
  static final class Clock implements MacroExecution.Scheduler,LongSupplier{
   static final class Task{final long due;final Runnable work;Task(long due,Runnable work){this.due=due;this.work=work;}}
   long now;List<Task> tasks=new ArrayList<>();public long getAsLong(){return now;}public void post(Runnable task,long delay){tasks.add(new Task(now+delay,task));}
+  public void remove(Runnable task){tasks.removeIf(t->t.work==task);}
   void advance(long ms){long end=now+ms;while(true){Task next=null;for(Task t:tasks)if(t.due<=end&&(next==null||t.due<next.due))next=t;if(next==null)break;tasks.remove(next);now=next.due;next.work.run();}now=end;}
  }
  static final class Driver implements MacroExecution.Driver{
@@ -48,11 +49,23 @@ public final class AutomationTest {
   driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(plan,driver,clock,result);run.start();driver.failure.accept("rejected");driver.completion.run();clock.advance(30000);check(driver.calls==1&&result.size()==1&&result.get(0).getInt("completed")==0);
   driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(plan,driver,clock,result);run.start();clock.advance(MacroExecution.TIMEOUT);driver.completion.run();check(result.size()==1&&result.get(0).getBoolean("in_flight")&&driver.calls==1);
   reject(()->new MacroPlan(new JSONArray(),100,100));
-  for(String json:new String[]{"[{type:'macro',actions:[]}]","[{type:'run_code',code:'return 1;'}]","[{type:'tap',x:100,y:1}]","[{type:'wait',delay_ms:-1}]","[{type:'wait',delay_ms:0.5}]","[{type:'wait',delay_ms:'0'}]","[{type:'wait',delay_ms:2001}]","[{type:'home',expect_package:''}]","[{type:'home',expect_text:4}]","[{type:'home',unknown:true}]","[{type:'home'},{type:'shell'}]"})reject(()->new MacroPlan(new JSONArray(json),100,100));
+  for(String json:new String[]{"[{type:'macro',actions:[]}]","[{type:'run_code',code:'return 1;'}]","[{type:'tap',x:100,y:1}]","[{type:'wait',delay_ms:-1}]","[{type:'wait',delay_ms:0.5}]","[{type:'wait',delay_ms:'0'}]","[{type:'wait',delay_ms:9007199254740992}]","[{type:'home',expect_package:''}]","[{type:'home',expect_text:4}]","[{type:'home',unknown:true}]","[{type:'home'},{type:'shell'}]"})reject(()->new MacroPlan(new JSONArray(json),100,100));
   check(MacroPlan.guard(new JSONObject().put("expect_text",JSONObject.NULL),"expect_text").isEmpty());
   reject(()->new MacroPlan(new JSONArray("[{type:'tap',x:1,y:1,expect_package:null}]"),100,100));
   JSONArray longBatch=new JSONArray();for(int i=0;i<33;i++)longBatch.put(new JSONObject().put("type","home"));reject(()->new MacroPlan(longBatch,100,100));
-  JSONArray slowBatch=new JSONArray();for(int i=0;i<8;i++)slowBatch.put(new JSONObject().put("type","wait").put("delay_ms",2000));reject(()->new MacroPlan(slowBatch,100,100));
+  MacroPlan slow=new MacroPlan(new JSONArray("[{type:'wait',delay_ms:3000000000},{type:'home',delay_ms:60000}]"),100,100);
+  driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(slow,driver,clock,result);
+  run.start();driver.completion.run();clock.advance(2999999999L);
+  check(driver.calls==1&&result.isEmpty());clock.advance(1);check(driver.calls==2);
+  driver.completion.run();clock.advance(59999);check(result.isEmpty());clock.advance(1);
+  check(result.size()==1&&result.get(0).getString("status").equals("completed")&&clock.tasks.isEmpty());
+  driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(slow,driver,clock,result);
+  run.start();driver.completion.run();clock.advance(21000);cancelled=run.cancel("stop");
+  check(clock.tasks.isEmpty()&&!cancelled.getBoolean("in_flight")&&cancelled.getInt("completed")==1);
+  clock.advance(3000000000L);check(driver.calls==1&&result.isEmpty());
+  driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(slow,driver,clock,result);
+  run.start();driver.completion.run();clock.advance(3000000000L+MacroExecution.TIMEOUT);
+  check(result.size()==1&&result.get(0).getInt("completed")==1&&result.get(0).getBoolean("in_flight"));
   check(Protocol.validateAction(new JSONObject().put("type","macro").put("reason","").put("actions",actions),100,100).getJSONArray("actions").length()==2);
   check(Protocol.validateAction(new JSONObject().put("type","run_code").put("reason","").put("code","def main():\n    return 1\n"),100,100).getString("type").equals("run_code"));
   reject(()->Protocol.validateAction(new JSONObject().put("type","run_code").put("reason","").put("code","x".repeat(32769)),100,100));

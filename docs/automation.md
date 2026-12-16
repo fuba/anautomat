@@ -2,6 +2,32 @@
 
 anautomat writes short Starlark programs on the Android device and executes batches of device operations without a model request between each operation. The APK contains the interpreter; no PC bridge, on-device compiler or runtime download is needed.
 
+## Action timing
+
+The planner returns a single typed action. Only fields relevant to that action are required. A tap needs its type, reason and two coordinates. The host waits for a completed response and validates the action before dispatch. The model receives a compact copy of visible nodes with empty strings and false flags omitted. Starlark retains the full node dictionaries.
+
+For a unique label or resource ID, the planner can use `fill` or `tap_target` directly. The host binds these actions to the observed app and resolves the target again at dispatch. A predictable sequence such as filling two fields and tapping a button can share one guarded macro. A fresh observation verifies the result.
+
+After an operation completes, the service waits for relevant accessibility changes to settle. Timing starts at dispatch so changes during a gesture count, but observation always waits for the completion callback. The minimum and timeout below run from completion. Each relevant event restarts the quiet period up to the timeout.
+
+| Operation | Minimum | Quiet period | Timeout without a stable change |
+| --- | ---: | ---: | ---: |
+| Text replacement, fill, input method text | 50 ms | 45 ms | 350 ms |
+| Tap, long press, Enter | 100 ms | 80 ms | 1,000 ms |
+| Swipe | 100 ms | 100 ms | 600 ms |
+| Launch, system navigation | 220 ms | 120 ms | 1,000 ms |
+
+An explicit standalone `wait` takes one second. Macro delays always run in full. The last operation's settling time overlaps its delay, with at most 300 ms of additional settling after the batch. Slow pages can still require another wait. Image capture may take longer to hide the overlay and respect Android's screenshot rate limit.
+
+On the dedicated emulator, run `./scripts/test-device.ps1 -AutomationOnly` after installing the development APK. The `Text to fresh tree` line reports seven samples and their median. Each sample starts when the service receives a text action and ends when it has read the new value from the accessibility tree. A stale value fails the test. The test uses Android UI Automation to forward events and excludes the floating menu, screenshot encoding, network and model inference.
+
+On 2026-12-15, the same test APK ran three times per build on the AndroidUse_Test emulator (API 36, x86_64). All 42 observations contained the expected value.
+
+| Build | Seven-sample medians (ms) | Overall median | Range |
+| --- | --- | ---: | ---: |
+| Previously installed 1.4.0 debug APK | 1,313 / 1,311 / 1,310 | 1,311 ms | 1,307–1,321 ms |
+| Event-driven debug APK | 91 / 84 / 86 | 86 ms | 77–382 ms |
+
 ## Transparent pages
 
 `show_overlay` is a terminal action. It takes the exact observed `package`, a `reason`, an `html` fragment of up to 24,000 characters and a `mode` of `pass_through` or `interactive`. The page uses the system WebView with a transparent background. Position elements with CSS viewport units. Reserve the upper right for the native controls. The model has no handle to those controls. No further inference runs while a page is displayed.
@@ -58,7 +84,7 @@ Return strings, booleans, `None`, finite numbers, lists/tuples and dictionaries 
 | `ui.notifications()`, `ui.quick_settings()` | Open the corresponding Android panel |
 | `ui.wait(delay_ms)` | Wait before the next operation |
 
-All calls accept `app="package.name"` and `expect_text="literal visible text"`. Calls other than `wait` also accept `delay_ms=0..2000`, the settling time **after** the operation. Defaults are 100 ms, or 700 ms for `launch`.
+All calls accept `app="package.name"` and `expect_text="literal visible text"`. Use a non-negative integer number of milliseconds. For example, `ui.wait(30000)` waits 30 seconds, and `ui.tap("Start", delay_ms=5000)` waits five seconds **after** the tap. These waits run on Android uptime after the interpreter returns. Deep sleep can extend the elapsed time. Defaults are 100 ms, or 700 ms for `launch`.
 
 `app` defaults to `screen["package"]` independently for every call. After an app launch or a cross-app transition, specify the destination package explicitly for subsequent operations. The program cannot assume that a queued launch has already completed.
 
@@ -80,7 +106,7 @@ The planner can also use `type: "macro"` with an `actions` array directly. Items
 
 The complete batch is validated before its first operation. Gestures run sequentially and wait for Android's completion callback. Touch and text operations require `expect_package`; `expect_text` optionally checks literal visible text or descriptions. Use settling delays for transitions and small batches when the next screen is uncertain.
 
-Pause, Stop, a failed guard, a failed action or a timeout discards remaining operations. History records the completed count and whether an operation was in flight. Already dispatched Android gestures may finish. Resuming captures a new screen and asks the planner for a fresh action; an old batch is never resumed automatically. Completed operations are not rolled back.
+Pause, Stop, a failed guard, a failed action or a timeout discards remaining operations. History records the completed count and whether an operation was in flight. Already dispatched Android gestures may finish. After a tool error the host captures a fresh observation and sends it with a `tool_result` history event so the model can correct its plan. A failed script or rejected queue commits no state or device actions. A runtime macro failure includes `completed`, `total` and `in_flight`. The planner must verify effects before continuing. Manual pause waits for Resume. An old batch is never resumed automatically. Completed operations are not rolled back.
 
 ## Limits and isolation
 
@@ -93,8 +119,8 @@ Pause, Stop, a failed guard, a failed action or a timeout discards remaining ope
 | Interpreter computation | 100,000 Starlark steps; 2-second cancellation deadline including parsing |
 | Android process | 8-second startup deadline; 2.5-second execution watchdog |
 | Parent-side deadline | 15 seconds including binding and startup |
-| Macro | 32 operations; 15 seconds planned gesture/delay time; 20 seconds overall |
-| Per-operation delay | 0–2,000 ms |
+| Macro | Up to 32 operations per batch, 20 seconds per outstanding Android operation excluding queued delays |
+| Per-operation delay | 0 to 2^53 − 1 ms (safe JSON integer), no cumulative delay cap |
 
 Each invocation binds a fresh non-exported Android `isolatedProcess` service. The Go implementation of Starlark receives only converted Starlark values and explicitly registered host functions. The JNI boundary accepts and returns UTF-8 JSON byte arrays; no Java/Android object references or callbacks enter the interpreter. Source is interpreted in memory. Java compilation, bytecode API filtering, runtime DEX conversion and dynamic class loading have been removed.
 

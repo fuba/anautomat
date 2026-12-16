@@ -9,7 +9,13 @@ import org.json.JSONObject;
 public final class DeviceTests extends Instrumentation {
  public void onCreate(Bundle b){super.onCreate(b);start();}
  public void onStart(){Bundle result=new Bundle();SecureStore store=new SecureStore(getTargetContext(),"test-credentials.enc");try{
-  for(boolean enabled:new boolean[]{true,false}){JSONObject schema=DirectPlanner.schema(enabled);schemaContract(schema);org.json.JSONArray types=schema.getJSONObject("properties").getJSONObject("type").getJSONArray("enum");boolean present=false;for(int i=0;i<types.length();i++)present|=types.getString(i).equals("run_code");if(present!=enabled)throw new AssertionError("Code setting/schema mismatch");for(String tool:new String[]{"list_macros","read_macro","save_macro"}){boolean found=false;for(int i=0;i<types.length();i++)found|=types.getString(i).equals(tool);if(found!=enabled)throw new AssertionError("Workspace setting/schema mismatch");}}
+  for(boolean enabled:new boolean[]{true,false}){
+   JSONObject schema=PlannerAction.schema(enabled,true);
+   schemaContract(schema);
+   for(String tool:new String[]{"run_code","list_macros","read_macro","save_macro"}){
+    if((actionFields(schema,tool)!=null)!=enabled)throw new AssertionError("Code setting/schema mismatch");
+   }
+  }
   JSONObject original=new JSONObject().put("access_token","TEST_SECRET_DO_NOT_USE").put("refresh_token","TEST_REFRESH").put("expires_at",1234);
   store.write(original);JSONObject restored=new SecureStore(getTargetContext(),"test-credentials.enc").read();if(!original.toString().equals(restored.toString()))throw new AssertionError("Secure record round trip failed");
   File file=new File(getTargetContext().getNoBackupFilesDir(),"test-credentials.enc");byte[] bytes;try(FileInputStream in=new FileInputStream(file)){bytes=in.readAllBytes();}if(new String(bytes,"ISO-8859-1").contains("TEST_SECRET"))throw new AssertionError("Credentials stored in plaintext");
@@ -35,8 +41,8 @@ public final class DeviceTests extends Instrumentation {
   if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("same-signer.apk")){
    File fixture=new File(getTargetContext().getCacheDir(),"test-update.apk");
    try{try(InputStream in=getContext().getAssets().open("same-signer.apk");OutputStream out=new FileOutputStream(fixture)){in.transferTo(out);}
-    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.4.1");
-    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.4.1/"+asset.getString("name"));}
+    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.5.1");
+    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.5.1/"+asset.getString("name"));}
     updates.verifyPackage(fixture,new UpdatePolicy(metadata));
     boolean rejectedVersion=false;try{updates.verifyPackage(fixture,latest);}catch(SecurityException expected){rejectedVersion=true;}if(!rejectedVersion)throw new AssertionError("Wrong APK version accepted");
     android.content.pm.PackageInfo apk=getTargetContext().getPackageManager().getPackageArchiveInfo(fixture.getAbsolutePath(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
@@ -58,7 +64,19 @@ public final class DeviceTests extends Instrumentation {
     android.widget.EditText first=new android.widget.EditText(activity),second=new android.widget.EditText(activity);GoalSettings.bind(first);GoalSettings.bind(second);holder.addView(first);holder.addView(second);activity.addContentView(holder,new android.view.ViewGroup.LayoutParams(1,1));
     first.setText("SYNC_FIRST");if(!second.getText().toString().equals("SYNC_FIRST"))throw new AssertionError("First composer did not sync");
     second.setText("SYNC_SECOND");if(!first.getText().toString().equals("SYNC_SECOND")||!((MainActivity)activity).goal.getText().toString().equals("SYNC_SECOND"))throw new AssertionError("Reverse or app composer sync failed");
-    if(GoalSettings.limit(getTargetContext())!=100)throw new AssertionError("Default step limit is not 100");
+    android.content.SharedPreferences prefs=GoalSettings.prefs(activity);
+    int limit=prefs.getInt("step-limit",-1);
+    try{
+     prefs.edit().remove("step-limit").apply();
+     android.widget.EditText field=GoalSettings.limitInput(activity);
+     if(GoalSettings.limit(activity)!=0||field.length()!=0||!field.getHint().equals(I18n.text(activity,"unlimited")))throw new AssertionError("Unlimited default missing");
+     field.setText("100");
+     if(GoalSettings.limit(activity)!=100||!GoalSettings.limitInput(activity).getText().toString().equals("100"))throw new AssertionError("Explicit limit lost");
+     field.setText("");
+     if(GoalSettings.limit(activity)!=0||field.getError()!=null)throw new AssertionError("Clearing the limit failed");
+     field.setText("2");field.setText("0");
+     if(GoalSettings.limit(activity)!=0||field.getError()!=null)throw new AssertionError("Zero limit failed");
+    }finally{if(limit<0)prefs.edit().remove("step-limit").apply();else prefs.edit().putInt("step-limit",limit).apply();}
    }finally{GoalSettings.goal(getTargetContext(),saved);if(holder.getParent()!=null)((android.view.ViewGroup)holder.getParent()).removeView(holder);}
   });
   runOnMainSync(()->{
@@ -101,15 +119,14 @@ public final class DeviceTests extends Instrumentation {
   android.os.SystemClock.sleep(5000);
   runOnMainSync(()->{RetryService service=retryService[0];try{if(service.observations!=1||retryService[1].observations!=0)throw new AssertionError("Cancelled retry replayed after pause or resume");}finally{service.running=false;service.handler.removeCallbacksAndMessages(null);if(service.planner!=null)service.planner.cancel();retryService[1].handler.removeCallbacksAndMessages(null);}});
   WorkspaceDeviceTests.run(getTargetContext());
-  result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and default 100 steps; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
+  result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and unlimited steps with optional limits; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
  }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(1,result);}finally{store.clear();}}
  void verifyOverlay()throws Exception{
   JSONObject page=new JSONObject().put("type","show_overlay").put("reason","Test").put("mode","interactive").put("package","dev.androiduse.tests")
     .put("html","<a href=\"anautomat:1\">Go</a>").put("actions",new org.json.JSONArray().put(new JSONObject().put("type","tap").put("x",10).put("y",20).put("reason","Go")));
   for(boolean enabled:new boolean[]{true,false}){
-   JSONObject schema=DirectPlanner.schema(enabled);
-   JSONObject fields=schema.getJSONObject("properties");
-   if(!fields.getJSONObject("type").getJSONArray("enum").toString().contains("show_overlay")||!fields.has("html")||!fields.has("mode"))throw new AssertionError("Missing overlay schema");
+   JSONObject fields=actionFields(PlannerAction.schema(enabled,true),"show_overlay");
+   if(fields==null||!fields.has("html")||!fields.has("mode"))throw new AssertionError("Missing overlay schema");
   }
   OverlayPlan plan=new OverlayPlan(Protocol.validateAction(page,100,100),100,100);
   if(!plan.interactive||plan.media||plan.binding("anautomat:1")==null||plan.binding("anautomat:2")!=null||!plan.document(false).contains("default-src 'none'"))throw new AssertionError("Invalid overlay policy");
@@ -202,7 +219,18 @@ public final class DeviceTests extends Instrumentation {
   @Override void log(String message){}
  }
 
+ static JSONObject actionFields(JSONObject schema,String type)throws Exception{
+  org.json.JSONArray choices=schema.getJSONObject("properties").getJSONObject("action").getJSONArray("anyOf");
+  for(int i=0;i<choices.length();i++){
+   JSONObject fields=choices.getJSONObject(i).getJSONObject("properties");
+   org.json.JSONArray types=fields.getJSONObject("type").getJSONArray("enum");
+   for(int j=0;j<types.length();j++)if(types.getString(j).equals(type))return fields;
+  }
+  return null;
+ }
  static void schemaContract(JSONObject schema)throws Exception{
+  org.json.JSONArray choices=schema.optJSONArray("anyOf");
+  if(choices!=null)for(int i=0;i<choices.length();i++)schemaContract(choices.getJSONObject(i));
   JSONObject properties=schema.optJSONObject("properties");if(properties!=null){java.util.Set<String> keys=new java.util.HashSet<>();java.util.Iterator<String> names=properties.keys();while(names.hasNext())keys.add(names.next());org.json.JSONArray required=schema.getJSONArray("required");java.util.Set<String> fields=new java.util.HashSet<>();for(int i=0;i<required.length();i++)fields.add(required.getString(i));if(!keys.equals(fields)||schema.getBoolean("additionalProperties"))throw new AssertionError("Invalid strict object schema");for(String name:keys)schemaContract(properties.getJSONObject(name));}
   JSONObject items=schema.optJSONObject("items");if(items!=null)schemaContract(items);
  }
