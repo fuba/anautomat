@@ -635,6 +635,9 @@ public final class UiTargetTests extends Instrumentation {
    }
    if(!live&&!liveReact&&AutomationSettings.codeEnabled(host)){
     waitForIdleSync();
+    // Let prior fixture events invalidate cached nodes before taking the loop snapshot.
+    automation.waitForIdle(350,5000);
+    if(android.os.Build.VERSION.SDK_INT>=33)automation.clearCache();
     JSONArray beforePause=new JSONArray();service.tree(automation.getRootInActiveWindow(),beforePause,0);
     service.lastObservation=new JSONObject(observation.toString()).put("nodes",beforePause).put("vision","nodes");
     CountDownLatch paused=new CountDownLatch(1),unexpected=new CountDownLatch(1);
