@@ -74,6 +74,7 @@ public final class UiTargetTests extends Instrumentation {
        .put(new JSONObject().put("package",clock).put("label","Clock")))
      .put("vision","nodes").put("width",1080).put("height",2400);
    long start=SystemClock.uptimeMillis();
+   planner.prepare();
    int stage=0;
    String log="";
    for(int i=0;i<4;i++){

@@ -144,6 +144,9 @@
  <string name="workspace_completed">Workspace: </string>
  <string name="observing_image">Step %1$d • Analyzing screenshot</string>
  <string name="image_unavailable">Step %1$d • Image unavailable, using UI text</string>
+ <string name="api_speed">API speed</string>
+ <string name="speed_default">Project default</string>
+ <string name="api_speed_cost">This requests a higher-priced processing tier for this model on every step. Availability depends on your model and account. Changing the model or key resets this choice. Continue?</string>
  <string name="api_configured">API key saved on this device</string>
  <string name="change_key">Change key</string>
  <string name="delete_key">Remove key</string>

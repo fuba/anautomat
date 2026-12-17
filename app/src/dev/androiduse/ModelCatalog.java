@@ -48,6 +48,9 @@ final class ModelCatalog {
   if(!validId(id))throw new IOException("Invalid model ID");
   return id;
  }
+ static boolean ultra(String id){
+  return Arrays.asList("gpt-6.2-astra","gpt-6.2-sol","gpt-6-astra","gpt-6.1-sol").contains(id);
+ }
  static boolean validKey(String value){return value.matches("[!-~]{12,512}");}
  private ModelCatalog(){}
 }

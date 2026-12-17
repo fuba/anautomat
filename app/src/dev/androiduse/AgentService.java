@@ -140,6 +140,7 @@ public class AgentService extends AccessibilityService {
    if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
+  planner.prepare();
   closeWeb();launchers=null;wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
   history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();runStarted=System.currentTimeMillis();runId=archive().begin(g,book());runJob=book().jobId();conversation=new JSONArray();instructionDraft="";log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
  }
@@ -149,8 +150,8 @@ public class AgentService extends AccessibilityService {
  public void pauseGoal(String reason){if(!running)return;
   if(pending==null&&!reason.equals(I18n.text(this,"new_instruction")))message("status",reason);
   running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
- public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
- public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);log(I18n.text(AgentService.this,"continue_prefix")+goal);observeAfterComposer();}
+ public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);planner.prepare();log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
+ public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);planner.prepare();log(I18n.text(AgentService.this,"continue_prefix")+goal);observeAfterComposer();}
  void tree(AccessibilityNodeInfo n,JSONArray out,int depth)throws Exception{
   if(n==null||depth>18||out.length()>=350)return;
   if(n.isVisibleToUser()){

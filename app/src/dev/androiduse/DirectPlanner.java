@@ -9,33 +9,52 @@ final class DirectPlanner {
  private final Context context;private final Connections auth;final boolean api;final String model;private final UsageMeter meter;private volatile HttpURLConnection active;private volatile boolean cancelled;
  DirectPlanner(Context context,UsageMeter meter){this(context,meter,Connections.get(context));}
  private final long revision;
+ private final String tier;
  DirectPlanner(Context context,UsageMeter meter,Connections connection){
   this.context=context;auth=connection;this.meter=meter;
-  synchronized(connection){api=connection.apiSelected();model=connection.model();revision=connection.revision();}
+  synchronized(connection){api=connection.apiSelected();model=connection.model();revision=connection.revision();tier=connection.tier();}
  }
  private volatile ResponsesSocket socket;
- private boolean httpsOnly;
+ private volatile boolean httpsOnly;
+ // Overlap the TLS handshake with composer dismissal and the first tree capture.
+ // This sends no model request or screen data.
+ void prepare(){
+  new Thread(()->{
+   try{
+    if(!cancelled&&!model.isEmpty())connect(auth.token(revision,api,model));
+   }catch(Exception ignored){/* next() reports auth errors via the normal retry path. */}
+  },"Responses-connect").start();
+ }
+ private synchronized ResponsesSocket connect(String token)throws IOException{
+  if(cancelled)throw new IOException(I18n.text(context,"stopped"));
+  if(httpsOnly)return null;
+  ResponsesSocket ws=socket;
+  if(ws!=null&&ws.isOpen())return ws;
+  if(ws!=null)ws.abort();
+  socket=ws=new ResponsesSocket(token);
+  try{if(!cancelled)httpsOnly=!ws.connectBlocking(8,java.util.concurrent.TimeUnit.SECONDS);}
+  catch(InterruptedException|RuntimeException failed){httpsOnly=true;}
+  if(httpsOnly||cancelled)ws.abort();
+  if(cancelled)throw new IOException(I18n.text(context,"stopped"));
+  return httpsOnly?null:ws;
+ }
  int socketTurns;
  int continuations(){return socket==null?0:socket.continued;}
  void useHttps(){httpsOnly=true;}
- void cancel(){cancelled=true;ResponsesSocket ws=socket;if(ws!=null)ws.abort();HttpURLConnection c=active;if(c!=null)c.disconnect();}
+ void cancel(){
+  cancelled=true;
+  Runnable close=()->{ResponsesSocket ws=socket;if(ws!=null)ws.abort();HttpURLConnection c=active;if(c!=null)c.disconnect();};
+  if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())new Thread(close,"Responses-close").start();
+  else close.run();
+ }
  JSONObject next(JSONObject observation,java.util.function.BiConsumer<String,String> progress)throws Exception{
   if(cancelled)throw new IOException(I18n.text(context,"stopped"));
   if(model.isEmpty())throw new IOException(I18n.text(context,"load_models"));
   String token=auth.token(revision,api,model);
   JSONObject body=request(observation);
   if(!httpsOnly){
-   ResponsesSocket ws=socket;
-   if(ws==null||!ws.isOpen()){
-    if(ws!=null)ws.abort();
-    socket=ws=new ResponsesSocket(token);
-    if(cancelled)throw new IOException(I18n.text(context,"stopped"));
-    try{httpsOnly=!ws.connectBlocking(8,java.util.concurrent.TimeUnit.SECONDS);}
-    catch(InterruptedException|RuntimeException failed){httpsOnly=true;}
-    if(httpsOnly||cancelled)ws.abort();
-   }
-   if(cancelled)throw new IOException(I18n.text(context,"stopped"));
-   if(!httpsOnly){
+   ResponsesSocket ws=connect(token);
+   if(ws!=null){
     String result;
     try{result=ws.request(body,meter,progress);socketTurns++;}
     catch(Exception failure){
@@ -69,6 +88,7 @@ final class DirectPlanner {
   JSONArray content=Observation.content(observation);
   JSONObject format=new JSONObject().put("type","json_schema").put("name","android_action").put("strict",true).put("schema",PlannerAction.schema(code,inspect));
   JSONObject body=new JSONObject().put("model",model).put("instructions",instructions).put("input",new JSONArray().put(new JSONObject().put("role","user").put("content",content))).put("store",false).put("stream",true).put("text",new JSONObject().put("format",format));
+  if(api&&!tier.isEmpty())body.put("service_tier",tier);
   if(!api){
    JSONObject reasoning=new JSONObject().put("summary","auto");
    if(model.equals("gpt-6.3-astra"))reasoning.put("effort","low");

@@ -144,6 +144,9 @@
  <string name="workspace_completed">ワークスペース: </string>
  <string name="observing_image">ステップ %1$d • 画面画像を認識中</string>
  <string name="image_unavailable">ステップ %1$d • 画像を使えないためテキストで確認中</string>
+ <string name="api_speed">API の処理速度</string>
+ <string name="speed_default">プロジェクトの既定値</string>
+ <string name="api_speed_cost">このモデルの全ステップで料金の高い処理枠をリクエストします。利用可否はモデルとアカウントによります。モデルまたはキーを変更すると既定値に戻ります。続けますか？</string>
  <string name="api_configured">API キーをこの端末に保存済み</string>
  <string name="change_key">キーを変更</string>
  <string name="delete_key">キーを削除</string>

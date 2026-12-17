@@ -174,6 +174,19 @@ public final class DeviceTests extends Instrumentation {
    try{reopened.token(revision,true,"gpt-4.1");throw new AssertionError("Stale connection accepted");}catch(IOException expected){}
    reopened.choose(reopened.models(),0);
    if(!reopened.model().equals("gpt-4.1-mini"))throw new AssertionError("Picker failed");
+   if(text.has("service_tier"))throw new AssertionError("Unexpected paid processing");
+   try{reopened.tier(reopened.revision(),"ultrafast");throw new AssertionError("Invalid ultrafast model");}catch(IOException expected){}
+   reopened.tier(reopened.revision(),"fast");
+   if(!"fast".equals(new DirectPlanner(getTargetContext(),new UsageMeter(),new Connections(getTargetContext(),file)).request(source).getString("service_tier")))throw new AssertionError("Lost fast tier");
+   reopened.selectApiModel("gpt-6.2-sol");
+   if(!reopened.tier().isEmpty())throw new AssertionError("Paid tier inherited");
+   reopened.tier(reopened.revision(),"ultrafast");
+   if(!"ultrafast".equals(new DirectPlanner(getTargetContext(),new UsageMeter(),reopened).request(source).getString("service_tier")))throw new AssertionError("Lost ultra tier");
+   reopened.select(false);
+   if(!reopened.tier().isEmpty())throw new AssertionError("Tier leaked to ChatGPT");
+   reopened.select(true);
+   reopened.configure(key,"gpt-6.2-sol");
+   if(!reopened.tier().isEmpty())throw new AssertionError("Paid tier inherited on key change");
    reopened.forget();
    if(new Connections(getTargetContext(),file).hasKey())throw new AssertionError("Forgotten key recovered");
   }finally{api.store.clear();}

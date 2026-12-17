@@ -2,6 +2,12 @@
 
 anautomat writes short Starlark programs on the Android device and executes batches of device operations without a model request between each operation. The APK contains the interpreter; no PC bridge, on-device compiler or runtime download is needed.
 
+## Connection speed
+
+At run start and resume the planner starts connecting while Android dismisses the composer and captures the screen. Preparation sends no inference request. Network resources are closed off the UI thread.
+
+With an OpenAI API key, Settings → API speed can request [Fast](https://developers.openai.com/api/docs/guides/fast-mode/) or, for supported model IDs, [Ultrafast](https://developers.openai.com/api/docs/guides/ultrafast-mode/). Both can increase the cost of every model call. The default omits the service tier and leaves the choice to the project. Changing the model or replacing the key clears the choice. ChatGPT sign-in does not request a paid API tier. Availability, latency and actual processing depend on the provider and account.
+
 ## Action timing
 
 The planner returns a single typed action. Only fields relevant to that action are required. A tap needs its type, reason and two coordinates. The host waits for a completed response and validates the action before dispatch. The model receives a compact copy of visible nodes with empty strings and false flags omitted. Starlark retains the full node dictionaries.

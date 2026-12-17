@@ -12,7 +12,7 @@ final class ConnectionCard {
  final Connections config;
  final LinearLayout card,chatSection,apiSection;
  final TextView status;
- final Button chat,api,login,cancel,reload,logout;
+ final Button speed,chat,api,login,cancel,reload,logout;
  ConnectionCard(MainActivity a){
   activity=a;config=Connections.get(a);card=Ui.card(a);
   Ui.label(card,I18n.text(a,"connection_label"));
@@ -37,6 +37,7 @@ final class ConnectionCard {
   Ui.row(apiSection,Ui.button(a,text("change_key"),false,this::keyDialog),
     Ui.button(a,text("delete_key"),false,()->{if(!locked()){config.forget();refresh();}}));
   Ui.gap(apiSection,10);a.button(apiSection,text("model_id"),this::modelDialog);
+  Ui.gap(apiSection,10);speed=a.button(apiSection,"",this::speedDialog);
   Ui.gap(card,12);reload=a.button(card,text("reload_models"),()->work(config::reload,config.apiSelected()));
   Ui.gap(card,12);a.button(card,text("accessibility_settings"),()->a.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
   refresh();
@@ -45,6 +46,25 @@ final class ConnectionCard {
  private boolean locked(){
   AgentService agent=AgentService.instance;
   return config.busy()||agent!=null&&(agent.running||agent.paused||agent.limitReached);
+ }
+ private String speedName(String tier){return tier.isEmpty()?text("speed_default"):tier.equals("fast")?"Fast":"Ultrafast";}
+ private void speedDialog(){
+  if(locked()||!config.apiSelected())return;
+  long revision=config.revision();
+  String[] values=ModelCatalog.ultra(config.model())?new String[]{"","fast","ultrafast"}:new String[]{"","fast"};
+  String[] names=new String[values.length];
+  for(int i=0;i<names.length;i++)names[i]=speedName(values[i]);
+  new AlertDialog.Builder(activity).setTitle(text("api_speed")).setItems(names,(dialog,index)->{
+   if(locked()||revision!=config.revision()||values[index].equals(config.tier()))return;
+   Runnable apply=()->{
+    if(locked())return;
+    try{config.tier(revision,values[index]);}catch(Exception e){config.error=text("model_save_failed");}
+    refresh();
+   };
+   if(index==0)apply.run();
+   else new AlertDialog.Builder(activity).setTitle(names[index]).setMessage(text("api_speed_cost"))
+       .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->apply.run()).show();
+  }).show();
  }
  private void select(boolean apiMode){
   if(locked())return;
@@ -74,6 +94,7 @@ final class ConnectionCard {
   boolean useApi=config.apiSelected(),busy=locked(),signing=config.chat.signingIn;
   style(chat,!useApi,busy);style(api,useApi,busy);
   status.setText(config.status());
+  if(useApi)speed.setText(text("api_speed")+" · "+speedName(config.tier()));
   chatSection.setVisibility(useApi?View.GONE:View.VISIBLE);apiSection.setVisibility(useApi?View.VISIBLE:View.GONE);
   login.setText(config.chat.connected()?text("reconnect"):"Continue with ChatGPT");login.setVisibility(!signing?View.VISIBLE:View.GONE);login.setEnabled(!busy);
   cancel.setVisibility(signing?View.VISIBLE:View.GONE);

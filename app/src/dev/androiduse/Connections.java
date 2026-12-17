@@ -25,6 +25,12 @@ final class Connections {
   catch(Exception e){error=I18n.text(c,"auth_read_failed");}
  }
  synchronized boolean apiSelected(){return useApi;}
+ synchronized String tier(){return useApi?api.optString("service_tier",""):"";}
+ synchronized void tier(long expected,String value)throws Exception{
+  if(!useApi||busy()||expected!=revision||!(value.isEmpty()||value.equals("fast")||value.equals("ultrafast")&&ModelCatalog.ultra(model())))
+   throw new IOException("Invalid API speed selection");
+  commit(new JSONObject(api.toString()).put("service_tier",value));
+ }
  synchronized boolean hasKey(){return api!=null;}
  synchronized boolean connected(){return useApi?api!=null:chat.connected();}
  synchronized String model(){return useApi?api.optString("model"):chat.model();}
@@ -77,6 +83,7 @@ final class Connections {
   JSONObject next=new JSONObject(api.toString());
   JSONArray models=next.getJSONArray("models");
   if(!ModelCatalog.contains(models,id))models.put(ModelCatalog.entry(id,id));
+  if(!id.equals(model()))next.remove("service_tier");
   commit(next.put("model",id));
  }
  void configure(String key,String model)throws Exception{
@@ -101,7 +108,9 @@ final class Connections {
   synchronized(this){
    if(!useApi||expected!=revision)return;
    if(list.length()==0)throw new IOException(I18n.text(context,"no_models"));
-   saveApi(key,model(),list);
+   String id=model();
+   if(!ModelCatalog.contains(list,id))list.put(ModelCatalog.entry(id,id));
+   commit(new JSONObject(api.toString()).put("models",list));
   }
  }
  String message(Exception error,boolean apiMode){
