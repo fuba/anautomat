@@ -110,6 +110,7 @@
  <string name="updates">アップデート</string>
  <string name="update_installed">インストール済み: %1$s</string>
  <string name="update_automatic">GitHub Releases を自動確認</string>
+ <string name="update_preview_installed">ベータ版を使用中です。テスト前に重要なエクスポートファイルをバックアップしてください。</string>
  <string name="update_beta">ベータ版も受け取る</string>
  <string name="update_beta_hint">ベータ版は動作が不安定な場合があります。オフにすると、現在のバージョンを維持し、より新しい安定版のみを受け取ります。</string>
  <string name="update_wait_stable">インストール済みのベータ版より新しい安定版を待っています。</string>

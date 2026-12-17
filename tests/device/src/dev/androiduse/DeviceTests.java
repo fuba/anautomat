@@ -253,6 +253,9 @@ public final class DeviceTests extends Instrumentation {
   if(!a.inSettings||!a.settingsPage.isShown()||a.runPane.isShown())throw new AssertionError("Settings mixed with conversation");
   a.onBackPressed();
   if(a.inSettings||!a.runPane.isShown())throw new AssertionError("Settings back navigation");
+  a.onNewIntent(new android.content.Intent(Updates.OPEN));
+  if(!a.inSettings||!a.updateControls.isShown())throw new AssertionError("Update notice did not open settings");
+  a.onBackPressed();
  }
  void verifyReply(MainActivity activity){
   AgentService previous=AgentService.instance;

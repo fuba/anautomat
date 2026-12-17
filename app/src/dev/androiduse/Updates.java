@@ -16,6 +16,7 @@ import org.json.*;
 
 /** Phone-only, opt-out release checks and explicitly requested, verified updates. */
 final class Updates {
+ static final String OPEN="dev.androiduse.OPEN_UPDATES";
  static final int JOB=1909,NOTICE=1910;
  static final long INTERVAL=6*60*60*1000L;
  private static Updates instance;
@@ -84,7 +85,7 @@ final class Updates {
   if(Build.VERSION.SDK_INT>=33&&context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;
   NotificationManager manager=context.getSystemService(NotificationManager.class);if(!manager.areNotificationsEnabled())return;
   manager.createNotificationChannel(new NotificationChannel("updates",text("updates"),NotificationManager.IMPORTANCE_DEFAULT));
-  PendingIntent open=PendingIntent.getActivity(context,NOTICE,new Intent(context,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  PendingIntent open=PendingIntent.getActivity(context,NOTICE,new Intent(context,MainActivity.class).setAction(OPEN).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   manager.notify(NOTICE,new Notification.Builder(context,"updates").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(text("update_available",next.version)).setContentText(text("update_open")).setContentIntent(open).setAutoCancel(true).build());
   prefs.edit().putString("notified",next.tag).apply();
  }

@@ -15,6 +15,7 @@ public class MainActivity extends Activity {
  JobSidebar sidebar;
  String viewed="",selectedJob="";
  LinearLayout settingsPage;
+ ScrollView settingsScroll;
  android.app.AlertDialog memorySheet;
  boolean inSettings;
  private Runnable releaseBack;
@@ -52,6 +53,22 @@ public class MainActivity extends Activity {
    if(state.getBoolean("settings"))settings();
   }
   sync();
+  if(state==null)openUpdateNotice(getIntent());
+ }
+ @Override protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);openUpdateNotice(intent);
+ }
+ private void openUpdateNotice(Intent intent){
+  if(!Updates.OPEN.equals(intent.getAction()))return;
+  settings();
+  // Scroll after the settings page has been measured, on cold and warm launches.
+  settingsScroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+   public boolean onPreDraw(){
+    settingsScroll.getViewTreeObserver().removeOnPreDrawListener(this);
+    if(inSettings)settingsScroll.scrollTo(0,Math.max(0,((View)updateControls.getParent()).getTop()-dp(14)));
+    return true;
+   }
+  });
  }
  String t(String key){return I18n.text(this,key);}
  int dp(int n){return Ui.dp(this,n);}
@@ -114,7 +131,7 @@ public class MainActivity extends Activity {
   LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBackgroundColor(Ui.SURFACE);
   bar.addView(Ui.nav(this,"back","back_history",this::showRun));bar.addView(Ui.single(this,t("settings"),19,Ui.TEXT,true));
   settingsPage.addView(bar,new LinearLayout.LayoutParams(-1,dp(60)));settingsPage.addView(Ui.line(this));
-  ScrollView scroll=new ScrollView(this);settingsPage.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  ScrollView scroll=settingsScroll=new ScrollView(this);settingsPage.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout layout=Ui.column(this);scroll.addView(layout);
   scroll.addOnLayoutChangeListener((v,l,top,r,b,ol,ot,or,ob)->{
    int gutter=Math.max(dp(14),(r-l-dp(660))/2);layout.setPadding(gutter,dp(14),gutter,dp(16));

@@ -11,6 +11,10 @@ final class UpdateControls extends LinearLayout {
   Ui.label(this,I18n.text(activity,"updates"));
   String version="";try{version=updates.installed().versionName;}catch(Exception ignored){}
   addView(Ui.text(activity,I18n.text(activity,"update_installed",version),12,Ui.MUTED,false));Ui.gap(this,8);
+  if(version.contains("-beta.")){
+   TextView note=Ui.text(activity,I18n.text(activity,"update_preview_installed"),13,Ui.TEXT,true);
+   note.setBackground(Ui.shape(activity,Ui.FIELD,12,false));int p=Ui.dp(activity,12);note.setPadding(p,p,p,p);addView(note);
+  }
   Switch automatic=toggle(activity,"update_automatic",updates.automatic());
   automatic.setOnCheckedChangeListener((button,value)->{updates.automatic(value);if(value)permission(activity);});
   beta=toggle(activity,"update_beta",updates.beta());
