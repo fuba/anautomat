@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -20,6 +20,12 @@ Run "$jdk\bin\jar.exe" @('uf','build/device-tests/base.apk','-C',$testDex,'class
 Run "$bt\zipalign.exe" @('-f','4','build/device-tests/base.apk','build/device-tests/aligned.apk')
 Run "$bt\apksigner.bat" @('sign','--ks','build/debug.keystore','--ks-pass','pass:android','--out','build/device-tests/tests.apk','build/device-tests/aligned.apk')
 Run "$sdk\platform-tools\adb.exe" @('-s',$Serial,'install','-r','build/device-tests/tests.apk')
+if($LiveForm -or $CompareTransport){
+ $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e live true -e compare $CompareTransport.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output
+ if($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'Live .* total=[0-9]+'){throw 'Live form benchmark failed'}
+ return
+}
 if($PrepareGoal -or $PrepareVisionGoal -or $PrepareOverlayGoal -or $PrepareTranslationGoal -or $RestoreGoal){
  & "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e overlay $PrepareOverlayGoal.ToString().ToLower() -e translation $PrepareTranslationGoal.ToString().ToLower() -e vision $PrepareVisionGoal.ToString().ToLower() -e restore $RestoreGoal.ToString().ToLower() dev.androiduse.tests/dev.androiduse.AutomationGoalSetup
  if($LASTEXITCODE -ne 0){throw 'Goal setup failed'}

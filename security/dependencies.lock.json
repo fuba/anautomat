@@ -56,6 +56,26 @@
       "published_at": "2026-09-22T17:10:11Z"
     },
     {
+      "package": "org.java-websocket:Java-WebSocket",
+      "published_at": "Sun, 15 Dec 2024 14:33:50 GMT",
+      "name": "websocket",
+      "sha256": "eae29213e4f16515639c28957200f011b3967fffcada1962cf0255d24919c22f",
+      "url": "https://repo.maven.apache.org/maven2/org/java-websocket/Java-WebSocket/1.6.0/Java-WebSocket-1.6.0.jar",
+      "ecosystem": "maven",
+      "version": "1.6.0",
+      "asset": "websocket.jar"
+    },
+    {
+      "package": "org.slf4j:slf4j-api",
+      "published_at": "Tue, 25 Feb 2025 16:43:12 GMT",
+      "name": "slf4j",
+      "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
+      "url": "https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar",
+      "ecosystem": "maven",
+      "version": "2.0.17",
+      "asset": "slf4j.jar"
+    },
+    {
       "package": "org.json:json",
       "published_at": "Fri, 14 Aug 2026 16:19:18 GMT",
       "name": "json",

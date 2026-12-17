@@ -103,7 +103,7 @@ public final class ProtocolTest {
     for(int j=0;j<choices.length();j++){
      String type=choices.getString(j);
      check(types.add(type));
-     if(type.equals("tap"))check(properties.length()==4&&properties.has("x")&&properties.has("y"));
+     if(type.equals("tap"))check(properties.length()==5&&properties.has("finish_when")&&properties.has("x")&&properties.has("y"));
      if(type.equals("done"))check(properties.length()==2&&properties.has("reason"));
     }
    }
@@ -125,6 +125,37 @@ public final class ProtocolTest {
   try{PlannerAction.decode(envelope.toString(),observation);throw new AssertionError("Invalid delay accepted");}
   catch(PlannerAction.Rejected e){check(e.tool.equals("macro")&&e.getMessage().contains("delay_ms"));}
   check(PlannerAction.decode(fill,observation).getString("expect_package").equals("app.test"));
+  JSONObject form=new JSONObject("{type:'form',reason:'Fill',fields:[{target:'Name',text:'Ada'},{target:'City',text:'Tokyo'}],tap:'Verify'}");
+  JSONObject envelopeForm=new JSONObject().put("action",form);
+  JSONObject expanded=PlannerAction.decode(envelopeForm.toString(),observation);
+  check(expanded.getString("type").equals("macro"));
+  JSONArray steps=expanded.getJSONArray("actions");
+  check(steps.length()==3&&steps.getJSONObject(2).getString("type").equals("tap_target"));
+  for(int i=0;i<3;i++)check(steps.getJSONObject(i).getString("expect_package").equals("app.test")&&MacroPlan.delay(steps.getJSONObject(i))==0);
+  form.put("finish_when","PASS");
+  observation.put("goal","Finish when PASS is visible");
+  check(PlannerAction.decode(envelopeForm.toString(),observation).has("finish_when")==false); // password node
+  JSONArray original=observation.getJSONArray("nodes");
+  observation.put("nodes",new JSONArray().put(node));
+  check("PASS".equals(PlannerAction.decode(envelopeForm.toString(),observation).getString("finish_when")));
+  observation.put("goal","Do not finish when PASS is visible.");
+  check(!PlannerAction.decode(envelopeForm.toString(),observation).has("finish_when"));
+  observation.put("goal","入力する。PASSが表示されたら完了。");
+  check(PlannerAction.decode(envelopeForm.toString(),observation).has("finish_when"));
+  JSONObject label=new JSONObject().put("text","PASS");
+  JSONObject after=new JSONObject().put("package","app.test").put("nodes",new JSONArray().put(label));
+  check(PlannerAction.verified("app.test","PASS",after));
+  check(!PlannerAction.verified("other","PASS",after));
+  label.put("editable",true);check(!PlannerAction.verified("app.test","PASS",after));
+  label.put("editable",false);after.getJSONArray("nodes").put(label);
+  check(!PlannerAction.verified("app.test","PASS",after));
+  observation.getJSONArray("nodes").put(label);
+  check(!PlannerAction.decode(envelopeForm.toString(),observation).has("finish_when"));
+  observation.put("nodes",original);
+  form.put("tap",JSONObject.NULL);
+  check(PlannerAction.decode(envelopeForm.toString(),observation).getJSONArray("actions").length()==2);
+  form.getJSONArray("fields").getJSONObject(1).put("target","");
+  reject(()->PlannerAction.decode(envelopeForm.toString(),observation));
   JSONObject batch=new JSONObject().put("type","macro").put("reason","Submit").put("actions",
     new JSONArray().put(new JSONObject().put("type","tap_target").put("target","Verify").put("expect_package","app.test")));
   check(PlannerAction.decode(new JSONObject().put("action",batch).toString(),observation)

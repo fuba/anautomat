@@ -20,6 +20,7 @@ public class AgentService extends AccessibilityService {
  WebOverlay web;
  void closeWeb(){if(web!=null)web.close();}
  PendingObservation pendingObservation;
+ private String finishMarker,finishPackage;
  long lastScreenshot;
  public void onAccessibilityEvent(AccessibilityEvent e){
   boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
@@ -127,7 +128,7 @@ public class AgentService extends AccessibilityService {
    if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
-  closeWeb();wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
+  closeWeb();launchers=null;wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
   history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();runStarted=System.currentTimeMillis();runId=archive().begin(g,book());runJob=book().jobId();conversation=new JSONArray();instructionDraft="";log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
  }
  public void stopGoal(String reason){
@@ -168,7 +169,7 @@ public class AgentService extends AccessibilityService {
  }
  void capture(int id){
   if(!running||id!=generation)return;
-  if(budget.exhausted(GoalSettings.limit(this))){
+  if(finishMarker==null&&budget.exhausted(GoalSettings.limit(this))){
    if(floating!=null)floating.reveal();
    stopGoal(I18n.text(this,"limit_message",GoalSettings.limit(this)));limitReached=true;return;
   }
@@ -182,6 +183,17 @@ public class AgentService extends AccessibilityService {
    }
    tree(root,nodes,0);
    request.put("package",root==null?"":String.valueOf(root.getPackageName())).put("nodes",nodes);
+   if(finishMarker!=null){
+    String marker=finishMarker;finishMarker=null;
+    if(PlannerAction.verified(finishPackage,marker,request)){
+     if(floating!=null)floating.reveal();
+     stopGoal(I18n.text(this,"completed_prefix")+marker);return;
+    }
+    if(budget.exhausted(GoalSettings.limit(this))){
+     if(floating!=null)floating.reveal();
+     stopGoal(I18n.text(this,"limit_message",GoalSettings.limit(this)));limitReached=true;return;
+    }
+   }
    boolean password=false;
    for(int i=0;i<nodes.length();i++)if(nodes.getJSONObject(i).optBoolean("password"))password=true;
    if(password||!Observation.needsImage(nodes,wantImage)){
@@ -225,6 +237,18 @@ public class AgentService extends AccessibilityService {
   finally{r.getHardwareBuffer().close();if(raw!=null)raw.recycle();if(bitmap!=null)bitmap.recycle();}
   handler.post(()->submitObservation(request,id,request.has("image")?"image":"unavailable"));
  }
+ private JSONArray launchers;
+ private long launcherExpiry;
+ private JSONArray launcherApps()throws JSONException{
+  long now=SystemClock.elapsedRealtime();
+  if(launchers!=null&&now<launcherExpiry)return launchers;
+  JSONArray apps=new JSONArray();
+  Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+  for(android.content.pm.ResolveInfo a:getPackageManager().queryIntentActivities(launcher,0)){
+   apps.put(new JSONObject().put("package",a.activityInfo.packageName).put("label",a.loadLabel(getPackageManager())));
+  }
+  launchers=apps;launcherExpiry=now+30000;return apps;
+ }
  void submitObservation(JSONObject request,int id,String vision){
   if(!running||id!=generation)return;
   if(floating!=null)floating.reveal();
@@ -232,11 +256,7 @@ public class AgentService extends AccessibilityService {
    automationFailed(I18n.text(this,"no_screen"),id);return;
   }
   try{
-   JSONArray apps=new JSONArray();Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-   for(android.content.pm.ResolveInfo a:getPackageManager().queryIntentActivities(launcher,0)){
-    apps.put(new JSONObject().put("package",a.activityInfo.packageName).put("label",a.loadLabel(getPackageManager())));
-   }
-   request.put("apps",apps).put("vision",vision);
+   request.put("apps",launcherApps()).put("vision",vision);
    screenWidth=request.getInt("width");screenHeight=request.getInt("height");
    lastObservation=new JSONObject();
    for(java.util.Iterator<String> it=request.keys();it.hasNext();){
@@ -296,6 +316,8 @@ public class AgentService extends AccessibilityService {
    if(type.equals("run_code")){runCode(a,id);return;}
    if(WorkspacePolicy.lookup(type)){lookup(a,id);return;}
    if(type.equals("list_macros")||type.equals("read_macro")||type.equals("save_macro")){workspace(a,id);return;}
+   finishMarker=a.optString("finish_when",null);
+   finishPackage=lastObservation.optString("package");
    if(type.equals("macro")){runMacro(new MacroPlan(a.getJSONArray("actions"),screenWidth,screenHeight),id);return;}
    pendingObservation=new PendingObservation(a,id);
    performPrimitive(a,id,pendingObservation::completed,error->replan(id,"action_failed",failure(type,"failed",error)));
@@ -431,6 +453,7 @@ public class AgentService extends AccessibilityService {
  }
  void automationFailed(String reason,int id){if(!running||generation!=id)return;if(floating!=null)floating.reveal();pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));}
  void clearPendingObservation(){
+  finishMarker=null;finishPackage=null;
   if(pendingObservation!=null){handler.removeCallbacks(pendingObservation);pendingObservation=null;}
  }
  void cancelAutomation(String reason){

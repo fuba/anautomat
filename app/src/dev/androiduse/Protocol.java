@@ -45,9 +45,43 @@ public final class Protocol {
  public static String readResponse(Reader input)throws Exception{return readResponse(input,u->{});}
  public static String readResponse(Reader input,java.util.function.Consumer<JSONObject> usage)throws Exception{return readResponse(input,usage,(kind,text)->{});}
  public static String readResponse(Reader input,java.util.function.Consumer<JSONObject> usage,java.util.function.BiConsumer<String,String> progress)throws Exception{
-  BufferedReader reader=new BufferedReader(input);StringBuilder event=new StringBuilder(),text=new StringBuilder();String line;boolean completed=false;StringBuilder summary=new StringBuilder();boolean preparing=false;
-  while((line=streamLine(reader))!=null){if(line.isEmpty()){if(event.length()>0){JSONObject e=new JSONObject(event.toString());event.setLength(0);String type=e.optString("type");if(type.equals("response.reasoning_summary_text.delta")){summary.append(e.getString("delta"));if(summary.length()>8000)summary.delete(0,summary.length()-8000);progress.accept("summary",summary.toString());}else if(type.equals("response.reasoning_summary_text.done")){progress.accept("summary_done",e.optString("text",summary.toString()));summary.setLength(0);}else if(type.equals("response.created")||type.equals("response.in_progress")){progress.accept("phase","thinking");}else if(type.equals("response.output_text.delta")){if(!preparing){progress.accept("phase","preparing_action");preparing=true;}text.append(e.getString("delta"));if(text.length()>50000)throw new IOException("Response too large");}else if(type.equals("response.completed")){usage.accept(e.getJSONObject("response").optJSONObject("usage"));if(!"completed".equals(e.getJSONObject("response").optString("status")))throw new ResponseFailure("Response incomplete",false);completed=true;break;}else if(type.equals("response.failed")||type.equals("response.incomplete")||type.equals("error")){JSONObject response=e.optJSONObject("response");if(response!=null)usage.accept(response.optJSONObject("usage"));throw responseFailure(e);}}}else if(line.startsWith("data:")){if(event.length()>0)event.append('\n');event.append(line.substring(5).trim());if(event.length()>2*1024*1024)throw new IOException("Event too large");}}
-  if(!completed||text.length()==0)throw new ResponseFailure("Response ended before completion",true);return text.toString();
+  BufferedReader reader=new BufferedReader(input);
+  ResponseEvents response=new ResponseEvents(usage,progress);
+  StringBuilder event=new StringBuilder();String line;
+  while((line=streamLine(reader))!=null){
+   if(line.isEmpty()&&event.length()>0){
+    if(response.accept(new JSONObject(event.toString())))break;
+    event.setLength(0);
+   }else if(line.startsWith("data:")){
+    if(event.length()>0)event.append('\n');
+    event.append(line.substring(5).trim());
+    if(event.length()>2*1024*1024)throw new IOException("Event too large");
+   }
+  }
+  return response.result();
+ }
+ static final class ResponseEvents {
+  final java.util.function.Consumer<JSONObject> usage;
+  final java.util.function.BiConsumer<String,String> progress;
+  final StringBuilder text=new StringBuilder(),summary=new StringBuilder();
+  boolean preparing,completed;
+  ResponseEvents(java.util.function.Consumer<JSONObject> usage,java.util.function.BiConsumer<String,String> progress){
+   this.usage=usage;this.progress=progress;
+  }
+  boolean accept(JSONObject e)throws Exception{
+   String type=e.optString("type");
+   if(type.equals("response.reasoning_summary_text.delta")){summary.append(e.getString("delta"));if(summary.length()>8000)summary.delete(0,summary.length()-8000);progress.accept("summary",summary.toString());}
+   else if(type.equals("response.reasoning_summary_text.done")){progress.accept("summary_done",e.optString("text",summary.toString()));summary.setLength(0);}
+   else if(type.equals("response.created")||type.equals("response.in_progress")){progress.accept("phase","thinking");}
+   else if(type.equals("response.output_text.delta")){if(!preparing){progress.accept("phase","preparing_action");preparing=true;}text.append(e.getString("delta"));if(text.length()>50000)throw new IOException("Response too large");}
+   else if(type.equals("response.completed")){usage.accept(e.getJSONObject("response").optJSONObject("usage"));if(!"completed".equals(e.getJSONObject("response").optString("status")))throw new ResponseFailure("Response incomplete",false);completed=true;return true;}
+   else if(type.equals("response.failed")||type.equals("response.incomplete")||type.equals("error")){JSONObject response=e.optJSONObject("response");if(response!=null)usage.accept(response.optJSONObject("usage"));throw responseFailure(e);}
+   return false;
+  }
+  String result()throws IOException{
+   if(!completed||text.length()==0)throw new ResponseFailure("Response ended before completion",true);
+   return text.toString();
+  }
  }
  public static JSONObject validateAction(JSONObject action,int width,int height)throws Exception{
   String tool=action.getString("type");

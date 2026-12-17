@@ -28,6 +28,18 @@ On 2026-12-15, the same test APK ran three times per build on the AndroidUse_Tes
 | Previously installed 1.4.0 debug APK | 1,313 / 1,311 / 1,310 | 1,311 ms | 1,307–1,321 ms |
 | Event-driven debug APK | 91 / 84 / 86 | 86 ms | 77–382 ms |
 
+### Beta transport and form timing
+
+The planner uses a persistent Responses WebSocket with `store=false`. Up to six consecutive node-only requests can share a response chain. Each continued turn sends a fresh screen, new history entries and changed workspace and launcher data. History truncation, image input or a new planner starts a fresh chain. Launcher labels are cached for up to 30 seconds within a run.
+
+A `form` expands into same-app fills and an optional final target click. The app validates the full batch and resolves each target again. No artificial delay separates independent fields. Use a normal macro if the UI needs time to validate or react between fields.
+
+For an explicit goal clause such as “Finish when PASS is visible.” the planner may propose `finish_when` for a final tap. Only a new unique non-editable, non-clickable exact text match in the same package can finish locally. Ambiguous or missing evidence goes back to the model. This does not prove anything outside the observed screen.
+
+Use `./scripts/test-device.ps1 -LiveForm` on a dedicated, signed-in ChatGPT test emulator. `-CompareTransport` requires model verification and runs the same fixture over WebSocket followed by HTTPS. Both options consume ChatGPT usage. The harness sends a synthetic form without the user's workspace, and checks the resulting field value and PASS label independently.
+
+Four paired runs with gpt-6.3-astra took 5.212, 5.602, 6.040 and 6.809 seconds via WebSocket and 6.562, 7.451, 5.441 and 6.266 seconds via HTTPS. Each transport won twice. The samples include two model calls and native execution. They exclude cold app startup, screenshots, the floating menu and unrelated applications. The fixed order, small sample and variable network latency limit the comparison.
+
 ## Transparent pages
 
 `show_overlay` is a terminal action. It takes the exact observed `package`, a `reason`, an `html` fragment of up to 24,000 characters and a `mode` of `pass_through` or `interactive`. The page uses the system WebView with a transparent background. Position elements with CSS viewport units. Reserve the upper right for the native controls. The model has no handle to those controls. No further inference runs while a page is displayed.

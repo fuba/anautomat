@@ -13,7 +13,8 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- public void onCreate(Bundle state){super.onCreate(state);start();}
+ boolean live,compare;
+ public void onCreate(Bundle state){super.onCreate(state);compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
   EditText[] field={null};TextView[] outcome={null};
@@ -72,6 +73,27 @@ public final class UiTargetTests extends Instrumentation {
     times[i]=service.elapsed;
    }
    Arrays.sort(times);
+   long[][] forms=new long[2][7];
+   JSONObject observation=new JSONObject().put("package",host.getPackageName()).put("width",900).put("height",1600);
+   for(int round=0;round<7;round++)for(int turn=0;turn<2;turn++){
+    int fast=(round+turn)%2;
+    runOnMainSync(()->{
+     LinearLayout panel=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
+     ((EditText)panel.getChildAt(0)).setText("empty");
+     ((TextView)panel.getChildAt(2)).setText("WAITING");
+    });
+    waitForIdleSync();SystemClock.sleep(100);
+    String output=fast==1?"{action:{type:'form',reason:'Test',fields:[{target:'Result',text:'338350'}],tap:'Verify'}}":
+      "{action:{type:'macro',reason:'Test',actions:[{type:'fill',target:'Result',text:'338350',expect_package:'dev.androiduse'},{type:'tap_target',target:'Verify',expect_package:'dev.androiduse'}]}}";
+    String json=new JSONObject(output).toString();
+    CountDownLatch done=new CountDownLatch(1);
+    long start=SystemClock.uptimeMillis();
+    JSONObject action=PlannerAction.decode(json,observation);
+    runOnMainSync(()->{service.done=done;service.started=start;service.execute(action,1);});
+    if(!done.await(4,TimeUnit.SECONDS)||!service.pass||!"338350".equals(service.observed))throw new AssertionError("Stale form result for mode "+fast);
+    forms[fast][round]=service.elapsed;
+   }
+   for(long[] row:forms)Arrays.sort(row);
    CountDownLatch cancelled=new CountDownLatch(1);
    JSONObject wait=new JSONObject().put("type","wait").put("reason","Wait");
    runOnMainSync(()->{
@@ -81,19 +103,76 @@ public final class UiTargetTests extends Instrumentation {
     service.running=true;service.generation++;
    });
    if(cancelled.await(1200,TimeUnit.MILLISECONDS))throw new AssertionError("Cancelled observation ran");
-   return "Text to fresh tree (ms) "+Arrays.toString(times)+", median "+times[times.length/2]+"\n";
+   runOnMainSync(()->{service.history=new JSONArray();service.running=true;});
+   String online=live?liveForm(host,service,false):"";
+   if(compare)online+=liveForm(host,service,true);
+   return online+"Macro vs form to verified PASS (ms) "+Arrays.deepToString(forms)+"\nText to fresh tree (ms) "+Arrays.toString(times)+", median "+times[times.length/2]+"\n";
   }finally{
    automation.setOnAccessibilityEventListener(null);
-   runOnMainSync(()->{service.running=false;service.handler.removeCallbacksAndMessages(null);});
+   runOnMainSync(()->{service.running=false;service.isolated.writer.shutdown();service.handler.removeCallbacksAndMessages(null);});
   }
+ }
+ // Explicit opt-in only. Send the fixture, never a real workspace or installed apps.
+ String liveForm(Activity host,TimingService service,boolean https)throws Exception{
+  DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+  if(https)planner.useHttps();
+  if(planner.api)throw new AssertionError("Live benchmark requires ChatGPT sign-in");
+  runOnMainSync(()->{
+   LinearLayout panel=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
+   ((EditText)panel.getChildAt(0)).setText("");
+   ((TextView)panel.getChildAt(2)).setText("WAITING");
+  });
+  waitForIdleSync();SystemClock.sleep(200);
+  long start=SystemClock.uptimeMillis();
+  service.history=new JSONArray();service.local=false;
+  JSONObject obs=new JSONObject().put("package",host.getPackageName()).put("width",900).put("height",1600)
+    .put("goal",compare?"In this isolated test form fill Result with 338350 and click Verify. Inspect the screen afterwards to determine success. Only fill Result and tap Verify.":"In this isolated test form fill Result with 338350 and click Verify. Finish when PASS is visible. Only fill Result and tap Verify.")
+    .put("vision","nodes").put("step",0).put("history",new JSONArray());
+  JSONArray nodes=new JSONArray();
+  AccessibilityNodeInfo root=service.getRootInActiveWindow();
+  if(root==null||!host.getPackageName().contentEquals(root.getPackageName()))throw new AssertionError("Not test activity");
+  service.tree(root,nodes,0);
+  UiTarget.find(root,"Verify",false);UiTarget.find(root,"Result",true);
+  obs.put("nodes",nodes);
+  long sent=SystemClock.uptimeMillis();
+  JSONObject action=planner.next(obs,(k,v)->{});
+  long planned=SystemClock.uptimeMillis();
+  if(!"macro".equals(action.getString("type")))throw new AssertionError("Expected one batch, got "+action.optString("type"));
+  JSONArray ops=action.getJSONArray("actions");
+  if(ops.length()!=2||!"fill".equals(ops.getJSONObject(0).getString("type"))||!"338350".equals(ops.getJSONObject(0).getString("text"))
+    ||!"Result".equals(ops.getJSONObject(0).getString("target"))||!"tap_target".equals(ops.getJSONObject(1).getString("type"))
+    ||!"Verify".equals(ops.getJSONObject(1).getString("target")))throw new AssertionError("Unexpected fixture operations");
+  CountDownLatch done=new CountDownLatch(1);
+  runOnMainSync(()->{service.done=done;service.started=planned;service.execute(action,service.generation);});
+  if(!done.await(5,TimeUnit.SECONDS)||!service.pass||!"338350".equals(service.observed))throw new AssertionError("Live verification failed");
+  long verified=SystemClock.uptimeMillis();
+  obs.put("nodes",service.captured).put("history",service.history).put("step",1);
+  if(!service.local&&!noMoreWork(planner,obs))throw new AssertionError("Missing final verification");
+  planner.cancel();
+  return "Live "+planner.model+" ws="+planner.socketTurns+" continued="+planner.continuations()+" local="+service.local+" (ms) observe="+(sent-start)+" plan="+(planned-sent)+" execute="+(verified-planned)+" total="+(SystemClock.uptimeMillis()-start)+"\n";
+ }
+ boolean noMoreWork(DirectPlanner planner,JSONObject observation)throws Exception{
+  return "done".equals(planner.next(observation,(k,v)->{}).getString("type"));
  }
  static final class TimingService extends AgentService {
   final UiAutomation automation;
   CountDownLatch done;
   long started,elapsed;
-  String observed;
+  String observed;boolean pass,local;JSONArray captured;
+  @Override public void stopGoal(String reason){
+   super.stopGoal(reason);
+   if(reason.equals(I18n.text(this,"completed_prefix")+"PASS")){
+    local=true;
+    try{
+     JSONArray nodes=new JSONArray();tree(getRootInActiveWindow(),nodes,0);
+     submitObservation(new JSONObject().put("nodes",nodes),generation,"nodes");
+    }catch(Exception e){throw new AssertionError(e);}
+   }
+  }
+  final LogArchive isolated;
+  @Override LogArchive archive(){return isolated;}
   TimingService(Activity host,UiAutomation automation){
-   attachBaseContext(host);this.automation=automation;running=true;generation=1;
+   attachBaseContext(host);isolated=new LogArchive(host,"form-benchmark.enc");this.automation=automation;running=true;generation=1;
    try{lastObservation.put("package",host.getPackageName());}catch(JSONException e){throw new AssertionError(e);}
   }
   @Override void log(String text){}
@@ -101,10 +180,11 @@ public final class UiTargetTests extends Instrumentation {
   @Override void captureImage(JSONObject request,int id){throw new AssertionError("Unexpected screenshot");}
   @Override void submitObservation(JSONObject request,int id,String vision){
    elapsed=SystemClock.uptimeMillis()-started;
-   observed="";
-   JSONArray nodes=request.optJSONArray("nodes");
+   observed="";pass=false;
+   JSONArray nodes=captured=request.optJSONArray("nodes");
    for(int i=0;i<nodes.length();i++){
     JSONObject node=nodes.optJSONObject(i);
+    if("PASS".equals(node.optString("text")))pass=true;
     if(node.optBoolean("editable"))observed=node.optString("text");
    }
    done.countDown();
