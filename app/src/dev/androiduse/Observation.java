@@ -24,11 +24,11 @@ final class Observation {
   }
   for(java.util.Iterator<String> it=observation.keys();it.hasNext();){
    String key=it.next();
-   if(key.equals("image")||data.has(key))continue;
+   if(key.equals("image")||key.equals("jpeg")||data.has(key))continue;
    data.put(key,key.equals("nodes")?compactNodes(observation.getJSONArray(key)):observation.get(key));
   }
   JSONArray content=new JSONArray().put(new JSONObject().put("type","input_text").put("text",data.toString()));
-  if(observation.has("image"))content.put(new JSONObject().put("type","input_image").put("image_url","data:image/png;base64,"+observation.getString("image")));
+  if(observation.has("image"))content.put(new JSONObject().put("type","input_image").put("image_url",(observation.optBoolean("jpeg")?"data:image/jpeg;base64,":"data:image/png;base64,")+observation.getString("image")));
   return content;
  }
  private static JSONArray compactNodes(JSONArray nodes)throws JSONException{

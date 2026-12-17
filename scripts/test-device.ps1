@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -20,6 +20,13 @@ Run "$jdk\bin\jar.exe" @('uf','build/device-tests/base.apk','-C',$testDex,'class
 Run "$bt\zipalign.exe" @('-f','4','build/device-tests/base.apk','build/device-tests/aligned.apk')
 Run "$bt\apksigner.bat" @('sign','--ks','build/debug.keystore','--ks-pass','pass:android','--out','build/device-tests/tests.apk','build/device-tests/aligned.apk')
 Run "$sdk\platform-tools\adb.exe" @('-s',$Serial,'install','-r','build/device-tests/tests.apk')
+if($LivePixels -or $ReversePixels){
+ if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
+ $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e pixels true -e reverse $ReversePixels.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output
+ if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Live pixels verified'){throw 'Live pixel benchmark failed'}
+ return
+}
 if($LiveChoice -or $LiveTerra -or $LiveLoop){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
  $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e choice true -e loop $LiveLoop.ToString().ToLower() -e terra $LiveTerra.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests

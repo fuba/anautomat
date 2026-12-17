@@ -1,6 +1,9 @@
 package dev.androiduse;
 
 import android.app.*;
+import android.graphics.*;
+import android.view.MotionEvent;
+import android.view.View;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -13,10 +16,11 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display,liveReact,choice,terra,loop;
- public void onCreate(Bundle state){super.onCreate(state);loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse;
+ public void onCreate(Bundle state){super.onCreate(state);reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
+  if(pixels){result.putString("stream",livePixels(host));finish(status,result);return;}
   if(terra||choice){
    Connections config=Connections.get(host);
    if(config.apiSelected())throw new AssertionError("ChatGPT required");
@@ -61,6 +65,80 @@ public final class UiTargetTests extends Instrumentation {
   throw new AssertionError("No native test UI");
  }
 
+ // Use the same generated pixels for the view and the request. Never upload a device screenshot.
+ String livePixels(Activity host)throws Exception{
+  DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+  if(planner.api)throw new AssertionError("Requires ChatGPT");
+  int w=host.getResources().getDisplayMetrics().widthPixels,h=host.getResources().getDisplayMetrics().heightPixels;
+  Bitmap frame=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  frame.eraseColor(Color.WHITE);
+  if(AgentService.textured(frame))throw new AssertionError("Expected lossless flat screen");
+  int[] row=new int[w];
+  java.util.Random random=new java.util.Random(12);
+  for(int y=0;y<h;y++){
+   for(int x=0;x<w;x++){
+    int n=random.nextInt(24);
+    row[x]=Color.rgb(35+100*x/w+n,55+85*y/h+n,90+85*x/w+n);
+   }
+   frame.setPixels(row,0,w,0,y,w,1);
+  }
+  if(!AgentService.textured(frame))throw new AssertionError("Expected textured screen");
+  Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(w/20f);paint.setTypeface(Typeface.DEFAULT_BOLD);
+  Canvas canvas=new Canvas(frame);
+  View[] view={null};boolean[] clicked={false};Rect[] expected={null};
+  runOnMainSync(()->{
+   view[0]=new View(host){
+    protected void onDraw(Canvas c){c.drawBitmap(frame,0,0,null);}
+    public boolean onTouchEvent(MotionEvent e){
+     if(e.getAction()==MotionEvent.ACTION_UP)clicked[0]=expected[0].contains((int)e.getX(),(int)e.getY());
+     return true;
+    }
+   };
+   host.setContentView(view[0]);
+  });
+  waitForIdleSync();
+  String log="";
+  try{
+   for(int i=0;i<4;i++){
+    boolean adaptive=(i==1||i==2)!=reverse;
+    int target=i;
+    for(int j=0;j<4;j++){
+     int x=w*(1+2*(j%2))/4,y=h*(2+j/2)/5;
+     Rect r=new Rect(x-w/5,y-w/10,x+w/5,y+w/10);
+     paint.setColor(Color.WHITE);canvas.drawRect(r,paint);
+     paint.setColor(Color.BLACK);canvas.drawText(new String[]{"Logs","Queue","Report","Builds"}[j],x,y+w/55f,paint);
+     if(j==target)expected[0]=r;
+    }
+    runOnMainSync(()->{clicked[0]=false;view[0].invalidate();});
+    waitForIdleSync();SystemClock.sleep(100);
+    long start=SystemClock.uptimeMillis();
+    Bitmap capture=getUiAutomation().takeScreenshot();
+    if(capture==null)throw new AssertionError("No screenshot");
+    capture.recycle();
+    long captured=SystemClock.uptimeMillis();
+    JSONObject obs=new JSONObject().put("package",host.getPackageName()).put("vision","image").put("step",0)
+       .put("history",new JSONArray()).put("nodes",new JSONArray()).put("goal","Tap the center of the "+new String[]{"Logs","Queue","Report","Builds"}[target]+" button once in this read-only dashboard. Return a pixel tap.");
+    AgentService.encodeFrame(frame,obs,adaptive);
+    long encoded=SystemClock.uptimeMillis();
+    JSONObject action=planner.next(obs,(k,v)->{});
+    long planned=SystemClock.uptimeMillis();
+    if(!"tap".equals(action.optString("type"))||!expected[0].contains(action.getInt("x"),action.getInt("y")))throw new AssertionError("Wrong image target at "+i+" ("+action.optString("type")+")");
+    int[] origin=new int[2];
+    runOnMainSync(()->view[0].getLocationOnScreen(origin));
+    if(!host.hasWindowFocus())throw new AssertionError("Lost test focus");
+    int x=origin[0]+action.getInt("x"),y=origin[1]+action.getInt("y");
+    MotionEvent down=MotionEvent.obtain(planned,planned,MotionEvent.ACTION_DOWN,x,y,0);
+    try{sendPointerSync(down);}finally{down.recycle();}
+    SystemClock.sleep(100);
+    MotionEvent up=MotionEvent.obtain(planned,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,y,0);
+    try{sendPointerSync(up);}finally{up.recycle();}
+    waitForIdleSync();
+    if(!clicked[0])throw new AssertionError("Missing touch");
+    log+=(adaptive?"JPEG":"PNG")+" base64="+obs.getString("image").length()+" capture="+(captured-start)+" encode="+(encoded-captured)+" plan="+(planned-encoded)+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
+   }
+   return log+"Live pixels verified\n";
+  }finally{planner.cancel();}
+ }
  // Fresh opaque build identifiers are generated only after the previous click.
  String liveChoice(Activity host)throws Exception{
   UiAutomation automation=getUiAutomation();
@@ -298,11 +376,22 @@ public final class UiTargetTests extends Instrumentation {
     start.setOnClickListener(v->next.postDelayed(()->next.setVisibility(android.view.View.VISIBLE),250));
     panel.addView(start);panel.addView(next);
    });
-   waitForIdleSync();SystemClock.sleep(100);
+   waitForIdleSync();
+   long readyBy=SystemClock.uptimeMillis()+2000;
+   while(true){
+    AccessibilityNodeInfo ready=automation.getRootInActiveWindow();
+    if(ready!=null&&UiTarget.lookup(ready,"Browse",false)!=null&&UiTarget.lookup(ready,"WAITING",false)!=null)break;
+    if(SystemClock.uptimeMillis()>=readyBy)throw new AssertionError("Navigation fixture not ready");
+    SystemClock.sleep(20);
+   }
    JSONObject route=PlannerAction.decode(new JSONObject("{action:{type:'navigate',reason:'Test',path:['Browse','Details']}}").toString(),observation);
    CountDownLatch arrived=new CountDownLatch(1);
    runOnMainSync(()->{service.done=arrived;service.started=SystemClock.uptimeMillis();service.execute(route,1);});
-   if(!arrived.await(4,TimeUnit.SECONDS)||!service.pass)throw new AssertionError("Navigation failed");
+   if(!arrived.await(4,TimeUnit.SECONDS))throw new AssertionError("Navigation observation timeout");
+   if(!service.pass){
+    JSONObject last=service.history.optJSONObject(service.history.length()-1);
+    throw new AssertionError("Navigation failed: "+(last==null?"missing result":last.optString("status")+" "+last.optString("error")));
+   }
    long navigation=service.elapsed;
    String navTime=compare?liveNavigation(host,service,true)+liveNavigation(host,service,false):"";
    runOnMainSync(()->{

@@ -222,6 +222,10 @@ public final class ProtocolTest {
   check(Observation.content(observation).length()==1);
   JSONArray content=Observation.content(observation.put("image","pixels"));
   check(content.length()==2&&!content.getJSONObject(0).getString("text").contains("pixels")&&content.getJSONObject(1).getString("image_url").endsWith(",pixels"));
+  check(content.getJSONObject(1).getString("image_url").startsWith("data:image/png;"));
+  JSONArray jpeg=Observation.content(observation.put("jpeg",true));
+  check(!jpeg.getJSONObject(0).getString("text").contains("jpeg")&&jpeg.getJSONObject(1).getString("image_url").equals("data:image/jpeg;base64,pixels"));
+  observation.remove("jpeg");
   JSONObject ask=new JSONObject().put("type","ask_user").put("reason","Preference").put("text","Which day?");
   check(Protocol.validateAction(ask,100,100).getString("text").equals("Which day?"));
   for(Object invalid:new Object[]{JSONObject.NULL," ","x".repeat(501),23})reject(()->Protocol.validateAction(ask.put("text",invalid),100,100));

@@ -41,6 +41,14 @@ def main():
 
 Use `./scripts/test-device.ps1 -LiveReact` on AndroidUse_Test with ChatGPT signed in. It consumes ChatGPT usage. The test asks the model to plan from a synthetic screen, checks both mappings, then reuses that plan in nine trials with a randomly chosen label. Each trial starts the action before revealing the label. On 2026-12-17 two plans took 7.173 and 2.784 seconds. All 18 choices were correct. The median from setting the label to receiving the click was 39 ms in each run. That interval excludes planning, rendering to display pixels and subsequent verification. The benchmark tests preplanned reactions to accessible labels only.
 
+## Adaptive image encoding
+
+When an image is needed the service samples horizontal pixel differences in the original frame. For frames of at least 512,000 pixels it selects JPEG quality 90 if over a quarter of sampled neighbours differ by more than four total RGB levels. Other frames use lossless PNG. Both keep native coordinates. JPEG may blur small details. The classifier measures texture and cannot determine whether a region contains important small text.
+
+Run `./scripts/test-device.ps1 -LivePixels` and `-ReversePixels` separately on AndroidUse_Test with ChatGPT signed in. Each run consumes four requests. The test times a UI Automation screenshot and discards it. Only a generated dashboard bitmap goes to the planner. It checks each returned point before injecting a touch and verifies the view received it. The test covers the app encoder and planner. Capture and input injection use instrumentation APIs.
+
+In two runs on 2026-12-17, the first used random button requests and the reverse run targeted all four positions. All eight taps landed inside their requested buttons. On this textured test image, PNG produced 1,956,572 Base64 characters and JPEG produced 478,068. Encoding took 258–295 ms and 13–15 ms respectively. Median elapsed times including network, inference and tap were 12.082 s and 5.219 s. These measurements do not estimate performance on flat screens, dense text or other devices.
+
 ## Action timing
 
 The planner returns a single typed action. Only fields relevant to that action are required. A tap needs its type, reason and two coordinates. The host waits for a completed response and validates the action before dispatch. The model receives a compact copy of visible nodes with empty strings and false flags omitted. Starlark retains the full node dictionaries.

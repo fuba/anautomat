@@ -267,13 +267,35 @@ public class AgentService extends AccessibilityService {
    if(!running||id!=generation)return;
    raw=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace());
    bitmap=raw.copy(Bitmap.Config.ARGB_8888,false);
-   ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-   if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException();
-   request.put("width",bitmap.getWidth()).put("height",bitmap.getHeight());
-   request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
+   encodeFrame(bitmap,request,true);
   }catch(Exception e){request.remove("image");}
   finally{r.getHardwareBuffer().close();if(raw!=null)raw.recycle();if(bitmap!=null)bitmap.recycle();}
   handler.post(()->submitObservation(request,id,request.has("image")?"image":"unavailable"));
+ }
+ // Sparse text screens benefit from lossless compression. Sample horizontal
+ // neighbours on busy screens to avoid encoding photographs as large PNGs.
+ static boolean textured(Bitmap bitmap){
+  int w=bitmap.getWidth(),h=bitmap.getHeight();
+  if((long)w*h<512000||w<2)return false;
+  int[] row=new int[w];int changes=0,samples=0;
+  for(int y=h/64;y<h;y+=Math.max(1,h/32)){
+   bitmap.getPixels(row,0,w,0,y,w,1);
+   for(int x=1;x<w;x+=7){
+    int a=row[x-1],b=row[x];
+    int delta=Math.abs(Color.red(a)-Color.red(b))+Math.abs(Color.green(a)-Color.green(b))+Math.abs(Color.blue(a)-Color.blue(b));
+    if(delta>4)changes++;
+    samples++;
+   }
+  }
+  return changes*4>samples;
+ }
+ static void encodeFrame(Bitmap bitmap,JSONObject request,boolean adaptive)throws Exception{
+  boolean jpeg=adaptive&&textured(bitmap);
+  ByteArrayOutputStream bytes=new ByteArrayOutputStream(128*1024);
+  if(!bitmap.compress(jpeg?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,jpeg?90:100,bytes))throw new IOException();
+  request.put("width",bitmap.getWidth()).put("height",bitmap.getHeight());
+  if(jpeg)request.put("jpeg",true);else request.remove("jpeg");
+  request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
  }
  private JSONArray launchers;
  private long launcherExpiry;
