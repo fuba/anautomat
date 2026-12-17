@@ -16,10 +16,11 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential;
- public void onCreate(Bundle state){super.onCreate(state);sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential,dispatch,offline;
+ public void onCreate(Bundle state){super.onCreate(state);offline=state!=null&&"true".equals(state.getString("offline"));dispatch=state!=null&&"true".equals(state.getString("dispatch"));sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
+  if(dispatch){result.putString("stream",dispatch(host));finish(status,result);return;}
   if(pixels){result.putString("stream",livePixels(host));finish(status,result);return;}
   if(terra||choice){
    Connections config=Connections.get(host);
@@ -65,6 +66,123 @@ public final class UiTargetTests extends Instrumentation {
   throw new AssertionError("No native test UI");
  }
 
+ String dispatch(Activity host)throws Exception{
+  String html;
+  try(java.io.InputStream in=getContext().getAssets().open("dispatch.html")){
+   html=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+  }
+  DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+  if(!offline&&planner.api)throw new AssertionError("ChatGPT required");
+  UiAutomation automation=getUiAutomation();
+  TimingService[] box={null};
+  android.webkit.WebView[] web={null};
+  runOnMainSync(()->{
+   box[0]=new TimingService(host,automation);box[0].allowSparse=true;
+   android.webkit.WebView browser=web[0]=new android.webkit.WebView(host);
+   browser.getSettings().setAllowFileAccess(false);
+   browser.getSettings().setAllowContentAccess(false);
+   browser.getSettings().setBlockNetworkLoads(true);
+   browser.getSettings().setJavaScriptEnabled(true);
+   host.setContentView(browser);
+   browser.loadDataWithBaseURL("https://dispatch.invalid/",html,"text/html","UTF-8",null);
+  });
+  TimingService service=box[0];
+  automation.setOnAccessibilityEventListener(event->{
+   AccessibilityEvent copy=AccessibilityEvent.obtain(event);
+   service.handler.post(()->{try{service.onAccessibilityEvent(copy);}finally{copy.recycle();}});
+  });
+  try{
+   long deadline=SystemClock.uptimeMillis()+7000;
+   AccessibilityNodeInfo root;
+   do{
+    root=automation.getRootInActiveWindow();
+    if(root!=null&&host.getPackageName().contentEquals(root.getPackageName())&&UiTarget.lookup(root,"Start",false)!=null)break;
+    if(SystemClock.uptimeMillis()>deadline)throw new AssertionError("Dispatch unavailable");
+    SystemClock.sleep(60);
+   }while(true);
+   long start=SystemClock.uptimeMillis();
+   if(!offline)planner.prepare();
+   String goal="In Dispatch desk press Start. Choose the Ready order with the lowest priority number. Open Rates and calculate the cheapest carrier including its fixed fee. Open Worksheet, fill Order ID, Carrier and Total (digits only for Total), then press Check. Finish when PASS is visible.";
+   String trace="";
+   for(int i=0;i<9;i++){
+    if(android.os.Build.VERSION.SDK_INT>=33)automation.clearCache();
+    root=automation.getRootInActiveWindow();
+    if(root==null||!host.getPackageName().contentEquals(root.getPackageName()))throw new AssertionError("Unexpected app");
+    JSONArray nodes=new JSONArray();service.tree(root,nodes,0);
+    if(UiTarget.lookup(root,"PASS",false)!=null){
+     for(int j=0;j<nodes.length();j++){
+      String value=nodes.getJSONObject(j).optString("text");
+      if(value.matches("[0-9]+ ms"))return "Dispatch verified "+trace+" page="+value+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
+     }
+    }
+    if(UiTarget.lookup(root,"FAIL",false)!=null)throw new AssertionError("Incorrect dispatch answer "+trace);
+    String button=null;
+    for(String target:new String[]{"Start","Rates","Worksheet","Check"})if(UiTarget.lookup(root,target,false)!=null)button=target;
+    if(button==null)throw new AssertionError("Unknown page "+trace);
+    trace+=button+" ";
+    JSONObject last=service.history.optJSONObject(service.history.length()-1);
+    if(last!=null&&last.has("error"))trace+=last.optString("error")+" ";
+    JSONObject obs=new JSONObject().put("goal",goal).put("nodes",nodes).put("package",host.getPackageName())
+       .put("width",web[0].getWidth()).put("height",web[0].getHeight()).put("vision","nodes").put("step",i)
+       .put("history",new JSONArray(service.history.toString()));
+    service.lastObservation=new JSONObject(obs.toString());
+    long sent=SystemClock.uptimeMillis();
+    JSONObject action;
+    if(offline){
+     JSONObject op=new JSONObject().put("type","tap_target").put("target",button).put("reason","Fixture");
+     if(button.equals("Check"))op=new JSONObject("{type:'form',reason:'Fixture',fields:[{target:'id:Order-ID',text:'R-503'},{target:'id:Carrier',text:'West'},{target:'id:Total',text:'47'}],tap:'Check'}");
+     action=PlannerAction.decode(new JSONObject().put("action",op).toString(),obs);
+    }else{
+     InferenceRetry retries=new InferenceRetry();
+     JSONObject selected;
+     while(true){
+      try{selected=planner.next(obs,(k,v)->{});break;}
+      catch(Protocol.ResponseFailure e){
+       long delay=retries.nextDelay(e);
+       if(delay<0)throw new AssertionError(e.getMessage()+" retryable="+e.retryable+" "+trace);
+       SystemClock.sleep(delay);
+      }
+     }
+     action=selected;
+    }
+    long planned=SystemClock.uptimeMillis();
+    trace+=action.optString("type")+"("+ (planned-sent)+") ";
+    if("wait".equals(action.optString("type"))){service.remember(action);SystemClock.sleep(1000);continue;}
+    root=automation.getRootInActiveWindow();
+    if(UiTarget.lookup(root,button,false)==null)throw new AssertionError("Screen changed "+trace);
+    if("tap".equals(action.optString("type"))){
+     Rect bounds=new Rect();UiTarget.find(root,button,false).getBoundsInScreen(bounds);
+     int x=action.getInt("x"),y=action.getInt("y");
+     if(!bounds.contains(x,y)||!host.hasWindowFocus())throw new AssertionError("Outside button "+trace);
+     service.remember(action);
+     MotionEvent down=MotionEvent.obtain(planned,planned,MotionEvent.ACTION_DOWN,x,y,0);
+     down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+     try{sendPointerSync(down);}finally{down.recycle();}
+     SystemClock.sleep(100);
+     MotionEvent up=MotionEvent.obtain(planned,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,y,0);
+     up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+     try{sendPointerSync(up);}finally{up.recycle();}
+     waitForIdleSync();SystemClock.sleep(400);continue;
+    }
+    JSONArray ops="macro".equals(action.optString("type"))?action.getJSONArray("actions"):new JSONArray().put(action);
+    for(int j=0;j<ops.length();j++){
+     JSONObject op=ops.getJSONObject(j);
+     if(!host.getPackageName().equals(op.optString("expect_package")))throw new AssertionError("Wrong package "+trace);
+     String target=op.optString("target");
+     if("tap_target".equals(op.optString("type"))&&button.equals(target)&&j==ops.length()-1)continue;
+     if("Check".equals(button)&&"fill".equals(op.optString("type"))&&Arrays.asList("Order ID","Carrier","Total","id:Order-ID","id:Carrier","id:Total").contains(target)&&op.getString("text").length()<32)continue;
+     throw new AssertionError("Unexpected fixture action "+trace);
+    }
+    CountDownLatch done=new CountDownLatch(1);
+    runOnMainSync(()->{service.started=planned;service.done=done;service.execute(action,service.generation);});
+    if(!done.await(5,TimeUnit.SECONDS))throw new AssertionError("No observation "+trace);
+   }
+   throw new AssertionError("Dispatch incomplete "+trace);
+  }finally{
+   automation.setOnAccessibilityEventListener(null);planner.cancel();
+   runOnMainSync(()->{service.running=false;service.handler.removeCallbacksAndMessages(null);service.isolated.writer.shutdown();host.setContentView(new View(host));web[0].destroy();});
+  }
+ }
  // Use the same generated pixels for the view and the request. Never upload a device screenshot.
  String livePixels(Activity host)throws Exception{
   DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
@@ -727,7 +845,25 @@ public final class UiTargetTests extends Instrumentation {
   @Override void logSource(String code){}
   @Override void log(String text){}
   @Override public AccessibilityNodeInfo getRootInActiveWindow(){return automation.getRootInActiveWindow();}
-  @Override void captureImage(JSONObject request,int id){throw new AssertionError("Unexpected screenshot");}
+  @Override void webTap(Rect bounds,Runnable success,java.util.function.Consumer<String> failure){
+   if(!allowSparse)throw new AssertionError("Unexpected web touch");
+   new Thread(()->{
+    long t=SystemClock.uptimeMillis();
+    for(int type:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+     MotionEvent event=MotionEvent.obtain(t,SystemClock.uptimeMillis(),type,bounds.centerX(),bounds.centerY(),0);
+     event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+     boolean ok=automation.injectInputEvent(event,true);event.recycle();
+     if(!ok){handler.post(()->failure.accept("Input failed"));return;}
+     if(type==MotionEvent.ACTION_DOWN)SystemClock.sleep(80);
+    }
+    handler.post(success);
+   }).start();
+  }
+  boolean allowSparse;
+  @Override void captureImage(JSONObject request,int id){
+   if(!allowSparse)throw new AssertionError("Unexpected screenshot");
+   submitObservation(request,id,"unavailable");
+  }
   @Override void submitObservation(JSONObject request,int id,String vision){
    elapsed=SystemClock.uptimeMillis()-started;
    foreground=request.optString("package");observed="";pass=false;

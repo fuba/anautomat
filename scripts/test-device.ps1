@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -11,7 +11,7 @@ $appClasses=(Get-Content build/current-classes.txt -Raw).Trim()
 $testCompile=Join-Path $root ('build/device-tests/run-'+[Guid]::NewGuid().ToString('N'))
 $testClasses=Join-Path $testCompile 'classes';$testDex=Join-Path $testCompile 'dex'
 New-Item -ItemType Directory -Force $testClasses,$testDex | Out-Null
-$assetArgs=@();if(Test-Path build/update-test-assets){$assetArgs=@('-A','build/update-test-assets')}
+$assetArgs=@('-A','tests/benchmark');if(Test-Path build/update-test-assets){$assetArgs+=@('-A','build/update-test-assets')}
 Run "$bt\aapt2.exe" (@('link','-o','build/device-tests/base.apk','--manifest','tests/device/AndroidManifest.xml','-I',"$sdk/platforms/android-36/android.jar")+$assetArgs)
 Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','11','-target','11','-cp',"$sdk/platforms/android-36/android.jar;$appClasses",'-d',$testClasses,'tests/device/src/dev/androiduse/DeviceTests.java','tests/device/src/dev/androiduse/WorkspaceDeviceTests.java','tests/device/src/dev/androiduse/AutomationDeviceTests.java','tests/device/src/dev/androiduse/AutomationFixture.java','tests/device/src/dev/androiduse/AutomationGoalSetup.java','tests/device/src/dev/androiduse/UiTargetTests.java')
 Run "$jdk\bin\jar.exe" @('cf','build/device-tests/classes.jar','-C',$testClasses,'.')
@@ -39,6 +39,13 @@ if($LiveReact){
  $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e react true dev.androiduse.tests/dev.androiduse.UiTargetTests
  $output
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Live branch plan ms='){throw 'Live branch benchmark failed'}
+ return
+}
+if($LiveDispatch -or $OfflineDispatch){
+ if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
+ $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e dispatch true -e offline $OfflineDispatch.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output
+ if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Dispatch verified'){throw 'Dispatch failed'}
  return
 }
 if($LiveSurvey -or $SequentialSurvey){

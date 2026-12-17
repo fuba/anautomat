@@ -46,6 +46,20 @@ final class UiTarget {
   }
   for(int i=0;i<node.getChildCount();i++)condition(node.getChild(i),labels,found,depth+1,count);
  }
+ static android.graphics.Rect webButton(AccessibilityNodeInfo node){
+  if(!node.isEnabled()||!node.isVisibleToUser()||!node.isClickable()||!"android.widget.Button".contentEquals(String.valueOf(node.getClassName())))return null;
+  android.graphics.Rect bounds=new android.graphics.Rect();node.getBoundsInScreen(bounds);
+  if(bounds.isEmpty())return null;
+  AccessibilityNodeInfo parent=node.getParent();
+  for(int depth=0;depth<18&&parent!=null;depth++,parent=parent.getParent()){
+   if(!parent.isEnabled()||!parent.isVisibleToUser())return null;
+   if("android.webkit.WebView".equals(String.valueOf(parent.getClassName()))){
+    android.graphics.Rect viewport=new android.graphics.Rect();parent.getBoundsInScreen(viewport);
+    return viewport.contains(bounds)?bounds:null;
+   }
+  }
+  return null;
+ }
  static void click(AccessibilityNodeInfo node)throws Exception{
   for(int depth=0;node!=null&&depth<8;depth++,node=node.getParent()){
    if(!node.isVisibleToUser()||!node.isEnabled())throw new Exception("UI target is unavailable or disabled");

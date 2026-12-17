@@ -417,6 +417,10 @@ public class AgentService extends AccessibilityService {
   if(floating==null){task.run();return;}
   boolean panel=floating.panel!=null&&!floating.concealed;
   boolean gesture=MacroPlan.gestureDuration(action)>0;
+  if("tap_target".equals(action.optString("type"))&&loop==null&&!action.has("cases")){
+   try{gesture=UiTarget.webButton(UiTarget.find(getRootInActiveWindow(),action.getString("target"),false))!=null;}
+   catch(Exception ignored){/* Normal dispatch will recheck the target. */}
+  }
   floating.conceal();
   if(gesture)floating.bubble.setVisibility(View.INVISIBLE);
   long delay=panel?150:gesture?50:0;
@@ -502,13 +506,27 @@ public class AgentService extends AccessibilityService {
      ||(handler.activityInfo.applicationInfo.flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)==0)throw new IOException("No system handler");
   return intent.setPackage(handler.activityInfo.packageName).setClassName(handler.activityInfo.packageName,handler.activityInfo.name);
  }
+ void webTap(Rect bounds,Runnable success,java.util.function.Consumer<String> failure){
+  Path path=new Path();path.moveTo(bounds.exactCenterX(),bounds.exactCenterY());
+  GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,80)).build();
+  if(!dispatchGesture(gesture,new GestureResultCallback(){
+   public void onCompleted(GestureDescription g){success.run();}
+   public void onCancelled(GestureDescription g){failure.accept("Web touch cancelled");}
+  },null))failure.accept("Web touch rejected");
+ }
  void performPrimitive(JSONObject a,int id,Runnable success,java.util.function.Consumer<String> failure){
   if(!running||id!=generation)return;
   try{String expected=MacroPlan.guard(a,"expect_package"),expectedText=MacroPlan.guard(a,"expect_text");AccessibilityNodeInfo guardedRoot=null;if(!expected.isEmpty()||!expectedText.isEmpty()){AccessibilityNodeInfo current=getRootInActiveWindow();guardedRoot=current;if(!expected.isEmpty()&&(current==null||!expected.contentEquals(current.getPackageName()==null?"":current.getPackageName())))throw new Exception("App changed before operation");if(a.has("cases")?!expectedText.equals(UiTarget.condition(current,a.getJSONArray("cases"))):!expectedText.isEmpty()&&!visibleText(current,expectedText,0,new int[1]))throw new Exception("Visible text changed before operation");}String type=a.getString("type");switch(type){
    case "tap":case "long_press":case "swipe":Path p=new Path();p.moveTo((float)a.getDouble("x"),(float)a.getDouble("y"));if(type.equals("swipe"))p.lineTo((float)a.getDouble("x2"),(float)a.getDouble("y2"));GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,MacroPlan.gestureDuration(a))).build();
     if(!dispatchGesture(gesture,new GestureResultCallback(){public void onCompleted(GestureDescription d){success.run();}public void onCancelled(GestureDescription d){failure.accept(I18n.text(AgentService.this,"gesture_cancelled"));}},null))throw new Exception("Gesture rejected");return;
    case "text":AccessibilityNodeInfo root=getRootInActiveWindow();AccessibilityNodeInfo focus=root==null?null:root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);if(focus==null||!focus.isEditable())throw new Exception(I18n.text(this,"focus_input"));Bundle text=new Bundle();text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,a.getString("text"));if(!focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text))throw new Exception("Text rejected");break;
-   case "tap_target":UiTarget.click(UiTarget.find(guardedRoot==null?getRootInActiveWindow():guardedRoot,a.getString("target"),false));break;
+   case "tap_target":
+    AccessibilityNodeInfo button=UiTarget.find(guardedRoot==null?getRootInActiveWindow():guardedRoot,a.getString("target"),false);
+    Rect webBounds=UiTarget.webButton(button);
+    if(webBounds!=null&&loop==null&&!a.has("cases")&&(floating==null||floating.bubble.getVisibility()!=View.VISIBLE)){
+     webTap(webBounds,success,failure);return;
+    }
+    UiTarget.click(button);break;
    case "fill":AccessibilityNodeInfo target=UiTarget.find(guardedRoot==null?getRootInActiveWindow():guardedRoot,a.getString("target"),true);if(!target.isEnabled())throw new Exception("UI target is disabled");Bundle replacement=new Bundle();replacement.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,a.getString("text"));if(!target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,replacement))throw new Exception("Target fill rejected");break;
    case "input_text":inputConnection().commitText(a.getString("text"),1,null);break;
    case "press_enter":android.accessibilityservice.InputMethod.AccessibilityInputConnection connection=inputConnection();long now=SystemClock.uptimeMillis();for(int action:new int[]{KeyEvent.ACTION_DOWN,KeyEvent.ACTION_UP})connection.sendKeyEvent(new KeyEvent(now,now,action,KeyEvent.KEYCODE_ENTER,0,0,KeyCharacterMap.VIRTUAL_KEYBOARD,0,KeyEvent.FLAG_SOFT_KEYBOARD));break;

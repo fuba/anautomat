@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Dispatch desk</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px/1.45 system-ui,sans-serif;color:#161616;background:#f7f7f5;margin:0}
+main{margin:6vh auto;padding:0 20px;max-width:440px}
+h1{font-size:26px;letter-spacing:-.04em}
+article{background:white;border:1px solid #ddd;border-radius:14px;padding:14px;margin:10px 0}
+button,input{display:block;font:inherit;padding:11px 14px;border:1px solid #bbb;border-radius:10px;width:100%;margin:10px 0}
+button{background:#171717;color:white;border-color:#171717;cursor:pointer}
+input{color:inherit;background:white}
+button:focus-visible,input:focus-visible{outline:3px solid steelblue}
+</style>
+<main></main>
+<script>
+const main=document.querySelector("main");
+const jobs=[
+  {id:"R-174",priority:2,status:"Ready",qty:7},
+  {id:"R-982",priority:1,status:"Hold",qty:9},
+  {id:"R-503",priority:1,status:"Ready",qty:4}
+];
+const rates=[{name:"East",fee:12,unit:9},{name:"West",fee:3,unit:11}];
+let start;
+function page(title,body,button,fn){
+  main.innerHTML="<h1>"+title+"</h1>"+body+"<button>"+button+"</button>";
+  main.querySelector("button").onclick=fn;
+  window.scrollTo(0,0);
+}
+page("Dispatch desk","<p>Offline exercise. Nothing is sent or saved.</p>","Start",()=>{
+  start=performance.now();
+  page("Orders",jobs.map(j=>"<article>"+j.id+" · "+j.status+" · Priority "+j.priority+" · "+j.qty+" units</article>").join(""),"Rates",()=>{
+    page("Rates",rates.map(r=>"<article>"+r.name+" · $"+r.fee+" fixed + $"+r.unit+" per unit</article>").join(""),"Worksheet",()=>{
+      page("Worksheet",["Order ID","Carrier","Total"].map(x=>'<label>'+x+'<input id="'+x.replace(" ","-")+'" autocomplete="off" aria-label="'+x+'" placeholder="'+x+'"></label>').join(""),"Check",()=>{
+        const answers=Array.from(main.querySelectorAll("input"),x=>x.value.trim());
+        const job=jobs.filter(j=>j.status==="Ready").sort((a,b)=>a.priority-b.priority)[0];
+        const cost=r=>r.fee+r.unit*job.qty;
+        const best=rates.slice().sort((a,b)=>cost(a)-cost(b))[0];
+        const ok=[job.id,best.name,String(cost(best))].every((x,i)=>x===answers[i]);
+        const elapsed=Math.round(performance.now()-start);
+        main.innerHTML="<h1>"+(ok?"PASS":"FAIL")+"</h1><p>"+elapsed+" ms</p>";
+      });
+    });
+  });
+});
+</script>
+</html>
