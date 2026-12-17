@@ -536,6 +536,7 @@ public class AgentService extends AccessibilityService {
     JSONObject state=result.getJSONObject("state");
     if(state.toString().length()>SandboxEngine.MAX_STATE)throw new IOException("Sandbox state too large");
     JSONArray actions=result.getJSONArray("actions");
+    for(int i=0;i<actions.length();i++)if(actions.getJSONObject(i).has("await_app"))throw new IOException("Use launch_path");
     plan=actions.length()==0?null:new MacroPlan(actions,screenWidth,screenHeight);
     if(loop!=null){
      if(plan==null)endLoop();
@@ -631,11 +632,16 @@ public class AgentService extends AccessibilityService {
        if(visible(following.getString("target"))){failure.accept("Next navigation target already visible");return;}
       }catch(Exception e){failure.accept("Cannot verify navigation path");return;}
      }
-     if(action.optBoolean("await_new")){
+     if(action.optBoolean("await_new")||action.optBoolean("await_app")){
       try{
        AccessibilityNodeInfo page=getRootInActiveWindow();
        if(page==null||!action.getString("expect_package").contentEquals(page.getPackageName()))
         throw new IOException("Navigation app changed");
+       if(plan.actions.getJSONObject(1).optBoolean("await_app")){
+        AccessibilityNodeInfo target=UiTarget.find(page,action.getString("target"),false);
+        if(target.isEditable()||target.isPassword()||target.getText()==null||!action.getString("target").contentEquals(target.getText()))
+         throw new IOException("Expected visible menu label");
+       }
        JSONArray nodes=new JSONArray();tree(page,nodes,0);
        JSONArray labels=Observation.pageLabels(nodes);
        if(labels==null){failure.accept("Intermediate page requires inspection");return;}

@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -85,11 +85,12 @@ if($LiveSurvey -or $SequentialSurvey -or $OfflineSurvey){
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Survey verified'){throw 'Live survey failed'}
  return
 }
-if($LiveDisplay){
+if($LiveDisplay -or $OfflineLaunch){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
- $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e display true dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e display true -e offline $OfflineLaunch.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
  $output
- if($LASTEXITCODE -ne 0 -or ($output -join "`n") -notmatch 'Live display verified'){throw 'Live display benchmark failed'}
+ $expected=if($OfflineLaunch){'Launch path verified'}else{'Live display verified'}
+ if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch $expected){throw 'Display benchmark failed'}
  return
 }
 if($LiveForm -or $CompareTransport){

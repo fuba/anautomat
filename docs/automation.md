@@ -26,6 +26,14 @@ On 2026-12-17, three AndroidUse_Test runs of 150 selections finished in 44.529, 
 
 On 2026-12-17 individual screen-to-click medians over five choices were 2.356 and 2.771 seconds for GPT-6.3 Astra and 2.116 seconds for GPT-6.1 Terra. The two Astra loop trials took 9.585 and 7.515 seconds overall, including 8.502 and 6.416 seconds of planning. Subsequent choices took 196–232 ms from label change to click. Both loops selected all five IDs correctly. Measurements exclude a final model review. The loop test explicitly requests the strategy and uses synthetic accessible controls.
 
+## Opening another app and navigating
+
+For read-only navigation into another installed launcher app, the planner can return `launch_path` with a package and one to six distinct menu labels. Each label must occur verbatim in the goal. The device checks the source package before launching. It waits up to four seconds for the destination and checks the first unique target again at least 120 ms after detecting it. Unexpected packages, ambiguous targets, password fields and unreadable intermediate pages interrupt the batch. Each later target must newly appear following the prior tap. Intermediate labels go to history for the next model decision. The planner must use separate steps after a user instruction in the current history.
+
+A label match cannot establish that an operation is read-only. Use this only for authorized browsing. For a supported Settings or Clock destination, prefer `open_screen`.
+
+Run `./scripts/test-device.ps1 -OfflineLaunch` on the English AndroidUse_Test emulator to reset the Settings task, start Clock, execute a fixed launch and menu selection, and verify that the captured screen contains Brightness level and a percentage. The timing excludes test setup and model calls.
+
 ## Conditional navigation
 
 For a known set of read-only outcomes the planner can issue a single `react` action with one to eight `cases`. Each case specifies exact visible text in `when` and a fixed tap selector in `target`. A matching label may already be visible. Otherwise the device listens for accessibility events for up to five seconds, checking every 100 ms if events are missed. The service checks the package, the unique condition and the tap target again before dispatch. An ambiguous condition, visible password field, missing target or package change ends the batch. An editable field cannot select a branch. The macro result records selected branches and the completed count separately.

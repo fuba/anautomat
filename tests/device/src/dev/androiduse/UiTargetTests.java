@@ -476,7 +476,7 @@ public final class UiTargetTests extends Instrumentation {
  String liveDisplay(Activity host)throws Exception{
   final String clock="com.google.android.deskclock",settings="com.android.settings",label="Display & touch";
   DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
-  if(!(offline&&survey)&&planner.api)throw new AssertionError("Requires ChatGPT");
+  if(!offline&&planner.api)throw new AssertionError("Requires ChatGPT");
   UiAutomation automation=getUiAutomation();
   TimingService[] box=new TimingService[1];
   runOnMainSync(()->box[0]=new TimingService(host,automation));
@@ -502,6 +502,28 @@ public final class UiTargetTests extends Instrumentation {
        .put(new JSONObject().put("package",clock).put("label","Clock")))
      .put("vision","nodes").put("width",1080).put("height",2400);
    if(survey)return survey(host,automation,service,planner,obs);
+   if(offline){
+    obs.put("package",clock);
+    service.lastObservation=obs;
+    JSONObject path=new JSONObject().put("type","launch_path").put("reason","Browse").put("package",settings)
+       .put("path",new JSONArray().put(label));
+    JSONObject op=PlannerAction.decode(new JSONObject().put("action",path).toString(),obs);
+    CountDownLatch done=new CountDownLatch(1);
+    long started=SystemClock.uptimeMillis();
+    runOnMainSync(()->{service.done=done;service.started=started;service.execute(op,service.generation);});
+    if(!done.await(8,TimeUnit.SECONDS))throw new AssertionError("No launch result");
+    JSONObject last=service.history.getJSONObject(service.history.length()-1);
+    if(!settings.equals(service.foreground)||!"completed".equals(last.optString("status"))||last.optInt("completed")!=2)
+     throw new AssertionError("Launch failed "+last.optString("error"));
+    boolean brightness=false,percent=false;
+    for(int i=0;i<service.captured.length();i++){
+     String value=service.captured.getJSONObject(i).optString("text");
+     brightness|="Brightness level".equals(value);
+     percent|=value.matches("[0-9]{1,3}%");
+    }
+    if(!brightness||!percent)throw new AssertionError("Missing brightness after launch");
+    return "Launch path verified ms="+service.elapsed+"\n";
+   }
    long start=SystemClock.uptimeMillis();
    planner.prepare();
    int stage=0;

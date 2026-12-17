@@ -71,6 +71,38 @@ public final class AutomationTest {
    if(mode==1)check(result.isEmpty());
    else check(result.size()==1&&result.get(0).getString("status").equals(mode==0?"completed":"failed"));
   }
+  JSONObject start=new JSONObject("{package:'home.app',apps:[{package:'com.example.app'}],width:100,height:100,goal:'Open Settings then Display'}");
+  JSONObject jump=new JSONObject("{action:{type:'launch_path',reason:'Browse',package:'com.example.app',path:['Display']}}");
+  MacroPlan launch=new MacroPlan(PlannerAction.decode(jump.toString(),start).getJSONArray("actions"),100,100);
+  check(launch.count==2&&launch.actions.getJSONObject(1).getBoolean("await_app"));
+  reject(()->PlannerAction.decode(jump.toString(),new JSONObject(start.toString()).put("goal","Other")));
+  reject(()->PlannerAction.decode(jump.toString(),new JSONObject(start.toString()).put("apps",new JSONArray())));
+  reject(()->PlannerAction.decode(jump.toString(),new JSONObject(start.toString()).put("package","com.example.app")));
+  reject(()->new MacroPlan(new JSONArray().put(launch.actions.getJSONObject(1)),100,100));
+  reject(()->PlannerAction.decode(jump.toString(),new JSONObject(start.toString()).put("history",new JSONArray("[{type:'user_instruction'}]"))));
+  JSONObject raw=new JSONObject().put("type","macro").put("reason","Browse").put("actions",launch.actions);
+  reject(()->PlannerAction.decode(new JSONObject().put("action",raw).toString(),start));
+  JSONObject longer=new JSONObject(jump.toString());
+  longer.getJSONObject("action").getJSONArray("path").put("Details");
+  JSONObject extended=new JSONObject(start.toString()).put("goal","Display then Details");
+  MacroPlan multi=new MacroPlan(PlannerAction.decode(longer.toString(),extended).getJSONArray("actions"),100,100);
+  check(multi.count==3&&multi.actions.getJSONObject(2).getBoolean("await_new"));
+  for(int mode=0;mode<6;mode++){
+   driver=new Driver();driver.pkg="home.app";clock=new Clock();result=new ArrayList<>();
+   run=execution(launch,driver,clock,result);run.start();driver.completion.run();clock.advance(300);
+   check(driver.calls==1);
+   driver.pkg=mode==1?"other.app":"com.example.app";driver.shown=mode!=2;
+   run.changed();clock.advance(90);check(driver.calls==1);
+   if(mode==3)run.cancel("pause");
+   if(mode==4)driver.pkg="home.app";
+   if(mode==5)driver.shown=false;
+   clock.advance(100);
+   if(mode==0){check(driver.calls==2);driver.completion.run();}
+   clock.advance(5000);
+   if(mode!=0)check(driver.calls==1);
+   if(mode==3)check(result.isEmpty());
+   else check(result.size()==1&&result.get(0).getString("status").equals(mode==0?"completed":"failed"));
+  }
   JSONObject reaction=new JSONObject("{action:{type:'react',reason:'Read',cases:[{when:'Red',target:'Report'},{when:'Blue',target:'Chart'}]}}");
   MacroPlan reactive=new MacroPlan(PlannerAction.decode(reaction.toString(),screen).getJSONArray("actions"),100,100);
   for(int mode=0;mode<4;mode++){

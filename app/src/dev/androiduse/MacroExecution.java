@@ -10,7 +10,8 @@ final class MacroExecution {
  interface Scheduler {void post(Runnable task,long delay);void remove(Runnable task);}
  final MacroPlan plan;final Driver driver;final Scheduler scheduler;final LongSupplier clock;final Consumer<JSONObject> result;
  int completed;boolean active,inFlight;long deadline;
- private long waitingUntil;
+ private long waitingUntil,visibleSince=-1;
+ private boolean arrived;
  private final JSONArray decisions=new JSONArray();
  void changed(){
   if(active&&waitingUntil!=0){scheduler.remove(advance);scheduler.post(advance,0);}
@@ -29,6 +30,23 @@ final class MacroExecution {
   try{
    JSONObject action=plan.actions.getJSONObject(completed);
    String expected=MacroPlan.guard(action,"expect_package");
+   if(action.optBoolean("await_app")){
+    long now=clock.getAsLong();
+    if(waitingUntil==0)waitingUntil=now+4000;
+    if(now>=waitingUntil){finish("failed","App navigation timed out");return;}
+    String foreground=driver.packageName();
+    if(!expected.equals(foreground)){
+     if(arrived||(!foreground.isEmpty()&&!foreground.equals(plan.actions.getJSONObject(0).getString("expect_package")))){
+      finish("failed","Unexpected app during launch");return;
+     }
+     scheduler.post(advance,80);return;
+    }
+    arrived=true;
+    if(!driver.visible(action.getString("target"))){visibleSince=-1;scheduler.post(advance,80);return;}
+    if(visibleSince<0)visibleSince=now;
+    if(now-visibleSince<120){scheduler.post(advance,120-(now-visibleSince));return;}
+    waitingUntil=0;
+   }
    if(!expected.isEmpty()&&!expected.equals(driver.packageName())){finish("failed","Macro package guard failed");return;}
    if(action.optBoolean("await_new")){
     long now=clock.getAsLong();

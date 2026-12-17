@@ -34,14 +34,36 @@ final class PlannerAction {
    JSONObject wait=new JSONObject().put("type","wait").put("expect_package",pkg).put("delay_ms",0).put("cases",action.getJSONArray("cases"));
    action=new JSONObject().put("type","macro").put("reason",action.get("reason")).put("actions",new JSONArray().put(wait));
   }
-  if("navigate".equals(action.optString("type"))){
-   String pkg=observation.optString("package","");
+  boolean launching="launch_path".equals(action.optString("type"));
+  if("macro".equals(action.optString("type"))){
+   JSONArray raw=action.getJSONArray("actions");
+   for(int i=0;i<raw.length();i++)if(raw.getJSONObject(i).has("await_app"))throw new IOException("Use launch_path");
+  }
+  if(launching||"navigate".equals(action.optString("type"))){
+   String source=observation.optString("package","");
+   String pkg=launching?action.getString("package"):source;
    JSONArray path=action.getJSONArray("path"),steps=new JSONArray();
    java.util.Set<String> seen=new java.util.HashSet<>();
-   if(action.length()!=3||pkg.isEmpty()||pkg.equals("null")||path.length()<2||path.length()>6)throw new IOException("Invalid navigation path");
+   if(action.length()!=(launching?4:3)||pkg.isEmpty()||pkg.equals("null")||path.length()<(launching?1:2)||path.length()>6)throw new IOException("Invalid navigation path");
+   if(launching){
+    JSONArray history=observation.optJSONArray("history");
+    for(int j=0;history!=null&&j<history.length();j++)
+     if("user_instruction".equals(history.getJSONObject(j).optString("type")))throw new IOException("Launch separately after a goal update");
+    JSONArray apps=observation.optJSONArray("apps");
+    boolean listed=false;
+    for(int j=0;apps!=null&&j<apps.length();j++)if(pkg.equals(apps.getJSONObject(j).optString("package")))listed=true;
+    if(!listed||source.isEmpty()||source.equals("null")||source.equals(pkg))throw new IOException("Expected a different listed app");
+    steps.put(new JSONObject().put("type","launch").put("package",pkg).put("expect_package",source).put("delay_ms",0));
+   }
    for(int i=0;i<path.length();i++){
     if(!(path.get(i) instanceof String)||!seen.add(path.getString(i)))throw new IOException("Expected distinct navigation targets");
     JSONObject tap=new JSONObject().put("type","tap_target").put("target",path.get(i)).put("expect_package",pkg).put("delay_ms",0);
+    if(launching){
+     String label=path.getString(i);
+     if(label.trim().isEmpty()||label.startsWith("id:")||!observation.optString("goal").contains(label))
+      throw new IOException("Launch navigation requires exact labels from the goal");
+     if(i==0)tap.put("await_app",true);
+    }
     if(i>0)tap.put("await_new",true);
     steps.put(tap);
    }
@@ -177,6 +199,7 @@ final class PlannerAction {
   variants.put(action("open_screen").put("screen",field("string").put("enum",new JSONArray(Protocol.SCREENS))));
   variants.put(action("react").put("cases",field("array").put("minItems",1).put("maxItems",8)
       .put("items",strict(new JSONObject().put("when",field("string")).put("target",field("string"))))));
+  variants.put(action("launch_path").put("package",field("string")).put("path",field("array").put("items",field("string")).put("minItems",1).put("maxItems",6)));
   variants.put(action("navigate").put("path",field("array").put("items",field("string")).put("minItems",2).put("maxItems",6)));
   variants.put(action("form").put("fields",field("array").put("minItems",1).put("maxItems",MacroPlan.MAX_ACTIONS)
       .put("items",strict(new JSONObject().put("target",field("string")).put("text",field("string")))))
