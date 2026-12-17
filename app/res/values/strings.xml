@@ -110,6 +110,9 @@
  <string name="updates">Updates</string>
  <string name="update_installed">Installed: %1$s</string>
  <string name="update_automatic">Check GitHub Releases automatically</string>
+ <string name="update_beta">Include beta updates</string>
+ <string name="update_beta_hint">Beta builds may be unstable. Turn this off to receive only newer stable releases. Your installed version stays in place.</string>
+ <string name="update_wait_stable">Waiting for a stable release newer than the installed beta.</string>
  <string name="update_check">Check for updates</string>
  <string name="update_checking">Checking GitHub Releases…</string>
  <string name="update_available">Version %1$s is available</string>

@@ -1,7 +1,11 @@
-param([switch]$Release,[string]$Version="1.6.0",[int]$VersionCode=1006000)
+param([switch]$Release,[string]$Version="1.6.1",[int]$VersionCode=0)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
+. "$PSScriptRoot/version.ps1"
+$expectedCode=Get-AnautomatVersionCode $Version
+if ($PSBoundParameters.ContainsKey('VersionCode') -and $VersionCode -ne $expectedCode) { throw 'APK version code does not match its version name.' }
+$VersionCode=$expectedCode
 $bt = "$sdk\build-tools\36.0.0"
 $android = "$sdk\platforms\android-36\android.jar"
 if (!(Test-Path $android) -or !(Test-Path "$bt\aapt2.exe")) { throw "Install Android SDK platform 36 and build-tools 36.0.0. The build never downloads SDK packages." }
@@ -25,7 +29,6 @@ Copy-Item build\base.apk build\unsigned.apk -Force
 foreach($dexFile in Get-ChildItem -LiteralPath $dex -Filter 'classes*.dex'){Run "$jdk\bin\jar.exe" @('uf','build/unsigned.apk','-C',$dex,$dexFile.Name)}
 foreach($abi in 'arm64-v8a','armeabi-v7a','x86_64','x86'){Run "$jdk\bin\jar.exe" @('uf','build/unsigned.apk','-C',$native,"lib/$abi/libstarlark.so")}
 Run "$bt\zipalign.exe" @('-f','4','build/unsigned.apk','build/aligned.apk')
-if ($Version -notmatch '^\d+\.\d+\.\d+$' -or $VersionCode -lt 1) { throw 'Invalid APK version.' }
 if ($Release) {
  if (!$env:ANDROID_KEYSTORE_PATH -or !$env:ANDROID_KEYSTORE_PASSWORD -or !$env:ANDROID_KEY_ALIAS) { throw 'Release signing secrets are required. Debug signing is never used for releases.' }
  Run "$bt\apksigner.bat" @('sign','--ks',$env:ANDROID_KEYSTORE_PATH,'--ks-key-alias',$env:ANDROID_KEY_ALIAS,'--ks-pass','env:ANDROID_KEYSTORE_PASSWORD','--key-pass','env:ANDROID_KEYSTORE_PASSWORD','--out','build/anautomat.apk','build/aligned.apk')

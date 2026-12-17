@@ -15,7 +15,35 @@ public final class ProtocolTest {
   JSONArray assets=new JSONArray();for(String name:new String[]{"anautomat.apk","SHA256SUMS"})assets.put(new JSONObject().put("name",name).put("state","uploaded").put("size",123).put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v0.1.10/"+name));
   return new JSONObject().put("tag_name","v0.1.10").put("draft",false).put("prerelease",false).put("assets",assets);
  }
+ static JSONObject releaseFixture(String tag,boolean beta)throws Exception{
+  return new JSONObject(releaseFixture().toString().replace("v0.1.10",tag)).put("prerelease",beta);
+ }
  static void updatePolicyTests()throws Exception{
+  JSONObject stable=releaseFixture("v1.6.1",false);
+  JSONObject first=releaseFixture("v1.7.0-beta.1",true);
+  JSONObject later=releaseFixture("v1.7.0-beta.10",true);
+  JSONObject promoted=releaseFixture("v1.7.0",false);
+  check(UpdatePolicy.versionCode("v1.6.1")==1006001);
+  check(UpdatePolicy.versionCode("v1.7.0-beta.1")==1006901);
+  check(UpdatePolicy.versionCode("v1.7.0-beta.99")==1006999);
+  check(UpdatePolicy.versionCode("v1.7.0")==1007000);
+  check(UpdatePolicy.versionCode("v2.0.0-beta.1")==1999901);
+  for(String tag:new String[]{"v0.0.0","v0.0.0-beta.1","v1.6.901","v1.6.1-beta.1","v1.7.0-beta.0","v1.7.0-beta.01","v1.7.0-beta.100","v1.7.0-rc.1","v1.7.0-BETA.1","v1.7.0-beta.1/../x"})reject(()->UpdatePolicy.versionCode(tag));
+  reject(()->new UpdatePolicy(first));
+  reject(()->new UpdatePolicy(releaseFixture("v1.7.0-beta.1",false),true));
+  reject(()->new UpdatePolicy(releaseFixture("v1.7.0",true),true));
+  check(new UpdatePolicy(first,true).beta);
+  check(!new UpdatePolicy(stable,true).beta);
+  check(UpdatePolicy.select(stable,null)==stable);
+  JSONArray recent=new JSONArray().put(first).put(releaseFixture("v1.7.0-beta.11",true).put("draft",true))
+    .put(releaseFixture("v1.7.0-rc.1",true)).put(releaseFixture("v1.7.0-beta.12",true).put("assets",new JSONArray()))
+    .put(releaseFixture("v1.8.0",false)).put(JSONObject.NULL);
+  check(UpdatePolicy.select(stable,recent)==first);
+  recent.put(later).put(releaseFixture("v1.7.0-beta.2",true));
+  check(UpdatePolicy.select(stable,recent)==later);
+  check(UpdatePolicy.select(promoted,recent)==promoted);
+  check(UpdatePolicy.select(stable,new JSONArray())==stable);
+  reject(()->UpdatePolicy.select(first,recent));
   check(UpdatePolicy.versionCode("v0.1.10")==1010);check(UpdatePolicy.versionCode("v1.2.3")==1002003);
   for(String tag:new String[]{"v01.1.1","v1.1000.0","1.0.0","v1.0.0-beta","v1.0.0/../x","v-1.0.0"})reject(()->UpdatePolicy.versionCode(tag));
   UpdatePolicy valid=new UpdatePolicy(releaseFixture());check(valid.code==1010&&valid.version.equals("0.1.10"));

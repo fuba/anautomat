@@ -2,6 +2,14 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
 Set-Location $root
+. "$PSScriptRoot/version.ps1"
+foreach ($case in @{'1.6.1'=1006001; '1.7.0-beta.1'=1006901; '1.7.0-beta.99'=1006999; '1.7.0'=1007000; '2.0.0-beta.1'=1999901}.GetEnumerator()) {
+ if ((Get-AnautomatVersionCode $case.Key) -ne $case.Value) { throw "Unexpected version code for $($case.Key)" }
+}
+foreach ($bad in @('0.0.0','1.6.901','1.6.1-beta.1','1.7.0-beta.0','1.7.0-beta.01','1.7.0-beta.100','1.7.0-rc.1','1.7.0-BETA.1')) {
+ try { Get-AnautomatVersionCode $bad | Out-Null } catch { continue }
+ throw "Accepted invalid version $bad"
+}
 New-Item -ItemType Directory -Force build\test-deps,build\test-classes | Out-Null
 & $python scripts/ci-security.py download --name json
 if ($LASTEXITCODE -ne 0) { throw 'Verified test dependency download failed' }

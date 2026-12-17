@@ -36,7 +36,9 @@ Release keys are stored in GitHub Actions secrets and are exposed only to the re
 
 The update checker contacts GitHub's public API without account credentials. Its persisted, network-constrained JobScheduler task needs `RECEIVE_BOOT_COMPLETED` and `ACCESS_NETWORK_STATE`; only Android may bind the exported job service through `BIND_JOB_SERVICE`. `REQUEST_INSTALL_PACKAGES` enables a user-requested system installer, never silent installation. The APK content provider is non-exported and read-only with a single exact path and temporary URI grants.
 
-Release metadata and downloads are untrusted input: stable semantic versions, exact repository asset URLs, HTTPS redirect host allowlisting, bounded transfers, SHA-256, package identity, monotonic version code and identical signing certificates are checked before installation. The checksum alone is not publisher authentication; the installed signing identity and Android package installer provide that boundary. The updater uses Android platform APIs; the existing CI dependency cooldown and pinned-action policies still apply.
+The default channel queries GitHub's latest stable release. Only opt-in clients also inspect the 30 most recent entries for numbered beta tags marked as prereleases. Drafts and mismatched tag types are rejected. Changing channels clears the cached candidate, checksum, APK and notification. Opting out never downgrades an installed beta.
+
+Both channels check exact repository asset URLs, HTTPS redirect hosts, transfer limits, SHA-256, package identity, strictly increasing version codes and matching signing certificates before installation. Both use the same signing identity, Android installer and CI security checks. Beta builds can access the same local data as stable builds.
 
 ## Starlark and macros
 

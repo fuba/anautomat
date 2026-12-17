@@ -12,7 +12,7 @@ import java.net.*;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.json.JSONObject;
+import org.json.*;
 
 /** Phone-only, opt-out release checks and explicitly requested, verified updates. */
 final class Updates {
@@ -23,19 +23,60 @@ final class Updates {
  final Context context;final SharedPreferences prefs;final Handler main=new Handler(Looper.getMainLooper());
  final AtomicBoolean busy=new AtomicBoolean();
  volatile UpdatePolicy release;volatile String status="";volatile boolean ready;
- Updates(Context c){context=c;prefs=c.getSharedPreferences("updates",0);try{UpdatePolicy saved=new UpdatePolicy(new JSONObject(prefs.getString("release","")));if(saved.code>installed().getLongVersionCode()){release=saved;ready=new File(c.getCacheDir(),"update.apk").isFile()&&!prefs.getString("hash","").isEmpty();}}catch(Exception ignored){}schedule();}
+ Updates(Context c){
+  context=c;prefs=c.getSharedPreferences("updates",0);
+  try{
+   UpdatePolicy saved=new UpdatePolicy(new JSONObject(prefs.getString("release","")),beta());
+   if(saved.code>installed().getLongVersionCode()){
+    release=saved;
+    ready=new File(c.getCacheDir(),"update.apk").isFile()&&!prefs.getString("hash","").isEmpty();
+   }
+  }catch(Exception ignored){}
+  schedule();
+ }
  PackageInfo installed()throws Exception{return context.getPackageManager().getPackageInfo(context.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);}
  boolean automatic(){return prefs.getBoolean("automatic",true);}
+ boolean beta(){return prefs.getBoolean("beta",false);}
+ boolean beta(boolean enabled){
+  if(!busy.compareAndSet(false,true))return false;
+  try{
+   if(enabled==beta())return true;
+   prefs.edit().putBoolean("beta",enabled).remove("checked").remove("release").remove("notified").remove("hash").apply();
+   clearCandidate();status="";
+  }finally{busy.set(false);}
+  check(true,null);
+  return true;
+ }
+ private void clearCandidate(){
+  release=null;ready=false;
+  context.getSystemService(NotificationManager.class).cancel(NOTICE);
+  new File(context.getCacheDir(),"update.apk").delete();
+ }
  void automatic(boolean enabled){prefs.edit().putBoolean("automatic",enabled).apply();schedule();if(enabled)check(false,null);}
  void schedule(){JobScheduler scheduler=context.getSystemService(JobScheduler.class);if(!automatic()){scheduler.cancel(JOB);context.getSystemService(NotificationManager.class).cancel(NOTICE);return;}JobInfo old=scheduler.getPendingJob(JOB);if(old==null)scheduler.schedule(new JobInfo.Builder(JOB,new ComponentName(context,UpdateJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(INTERVAL).setPersisted(true).build());}
  void opened(){if(automatic()&&System.currentTimeMillis()-prefs.getLong("checked",0)>INTERVAL)check(false,null);}
  void check(boolean manual,Runnable finished){
   if(!busy.compareAndSet(false,true)){if(finished!=null)main.post(finished);return;}
   status=text("update_checking");new Thread(()->{try{
-   JSONObject json=new JSONObject(new String(fetch(UpdatePolicy.API,1024*1024),java.nio.charset.StandardCharsets.UTF_8));UpdatePolicy next=new UpdatePolicy(json);
-   prefs.edit().putLong("checked",System.currentTimeMillis()).putString("release",json.toString()).apply();
-   if(next.code>installed().getLongVersionCode()){if(release==null||!release.tag.equals(next.tag)){ready=false;new File(context.getCacheDir(),"update.apk").delete();}release=next;status=text("update_available",next.version);if(!manual&&automatic())notifyAvailable(next);}
-   else{release=null;ready=false;status=text("update_current");context.getSystemService(NotificationManager.class).cancel(NOTICE);}
+   boolean previews=beta();
+   JSONObject stable=new JSONObject(new String(fetch(UpdatePolicy.API,1024*1024),java.nio.charset.StandardCharsets.UTF_8));
+   JSONArray recent=previews?new JSONArray(new String(fetch(UpdatePolicy.RECENT,1024*1024),java.nio.charset.StandardCharsets.UTF_8)):null;
+   JSONObject json=UpdatePolicy.select(stable,recent);
+   UpdatePolicy next=new UpdatePolicy(json,previews);
+   PackageInfo own=installed();
+   boolean available=next.code>own.getLongVersionCode();
+   SharedPreferences.Editor edit=prefs.edit().putLong("checked",System.currentTimeMillis());
+   if(!available||release==null||!release.tag.equals(next.tag)||!release.digest.equals(next.digest)){
+    clearCandidate();edit.remove("hash");
+   }
+   if(available){
+    edit.putString("release",json.toString()).apply();release=next;
+    status=text("update_available",next.version);
+    if(!manual&&automatic())notifyAvailable(next);
+   }else{
+    edit.remove("release").apply();
+    status=text(!previews&&own.versionName.contains("-beta.")?"update_wait_stable":"update_current");
+   }
   }catch(Exception e){status=text("update_check_failed");}finally{busy.set(false);if(finished!=null)main.post(finished);}},"release-check").start();
  }
  void notifyAvailable(UpdatePolicy next){
@@ -48,7 +89,8 @@ final class Updates {
   prefs.edit().putString("notified",next.tag).apply();
  }
  void download(){
-  UpdatePolicy next=release;if(next==null||!busy.compareAndSet(false,true))return;
+  if(!busy.compareAndSet(false,true))return;
+  UpdatePolicy next=release;if(next==null||next.beta&&!beta()){busy.set(false);return;}
   ready=false;status=text("update_downloading");new Thread(()->{File staging=new File(context.getCacheDir(),"update.part");try{
    String expected=UpdatePolicy.checksum(fetch(next.checksumUrl,65536));if(!next.digest.isEmpty()&&!next.digest.equals("sha256:"+expected))throw new SecurityException("Digest disagreement");
    transfer(next.url,staging,UpdatePolicy.MAX_APK);if(staging.length()!=next.size||!expected.equals(hash(staging)))throw new SecurityException("Checksum mismatch");
@@ -62,6 +104,7 @@ final class Updates {
   if(!context.getPackageManager().canRequestPackageInstalls()){status=text("update_allow_install");try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+context.getPackageName())));}catch(Exception e){status=text("update_install_failed");}return;}
   // Recheck the private file immediately before granting the installer access.
   if(!busy.compareAndSet(false,true))return;UpdatePolicy next=release;
+  if(!ready||next==null||next.beta&&!beta()){busy.set(false);return;}
   new Thread(()->{try{File apk=new File(context.getCacheDir(),"update.apk");if(!hash(apk).equals(prefs.getString("hash","")))throw new SecurityException("Changed APK");verifyPackage(apk,next);
    main.post(()->{try{AgentService current=AgentService.instance;if(current!=null&&(current.running||current.paused||current.limitReached)){status=text("update_end_goal");return;}if(activity.isFinishing()||activity.isDestroyed())return;
     activity.startActivity(installerIntent());status=text("update_ready");

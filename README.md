@@ -72,11 +72,15 @@ Translations are snapshots. Re-run the Goal when the text changes. Controller bi
 
 ### Updates on the phone
 
-From v0.1.10, the app checks this repository's latest stable GitHub Release approximately every six hours and when opened after that interval. Android battery and background restrictions can delay checks. The Updates card in **Settings** has an automatic-check switch and a manual check button. Allow notifications to receive a one-time notification for each new version.
+The app checks for stable releases by default. In **Settings → Updates**, choose **Check for updates** or leave automatic checks on for checks about every six hours. Android battery and background restrictions can delay checks. Allow notifications for a one-time alert per version.
 
-Tap **Download**, then **Install**. The first time, Android asks you to allow installation from anautomat; return and tap Install again. Android always asks for installation confirmation. End any active or paused Goal before installing. Updates preserve application data and sign-in. Installing v0.1.10 itself requires downloading the APK once through the link above.
+**Beta access is optional.** On version 1.6.1 or later, turn on **Include beta updates** to check immediately and include signed beta releases in future checks. The app picks the newest eligible version, including a newer stable release. Beta builds can be unstable and use the same app data as stable builds. Back up important exports before testing.
 
-The updater accepts only this repository's stable versioned release assets, bounds downloads, checks SHA-256 against `SHA256SUMS` and GitHub's asset digest when present, and requires the same package ID and signing certificate as the installed app with a strictly newer version. APKs are kept in private cache and exposed only through a read-only URI grant to Android's installer. A development build cannot install production releases because their signing certificates differ. No additional update SDK, server, API key, or PC is required.
+Turn the switch off to discard the pending update and check for stable releases only. If a beta is already installed, keep it until a stable release with a higher version code appears. Uninstalling would erase local data.
+
+Tap **Download**, then **Install**. The first time, Android asks you to allow installation from anautomat; return and tap Install again. Android always asks for installation confirmation. End any active or paused Goal before installing. Updates preserve application data and sign-in.
+
+The updater accepts only this repository's versioned release assets for the selected channel, bounds downloads, checks SHA-256 against `SHA256SUMS` and GitHub's asset digest when present, and requires the same package ID and signing certificate as the installed app with a strictly newer version. APKs are kept in private cache and exposed only through a read-only URI grant to Android's installer. A development build cannot install production releases because their signing certificates differ. No additional update SDK, server, API key, or PC is required.
 
 ## Controls
 
@@ -163,11 +167,11 @@ Tests download only the locked, checksum-verified test JSON library after its co
 
 ## CI and releases
 
-Main pushes, pull requests and a weekly schedule run the build, JVM tests, security-gate regression tests, dependency age/integrity checks, GitHub advisory audit, Gitleaks secret scanning, actionlint, Android manifest policy, translation parity and CodeQL for Java/Go/C/Python/Actions. High-severity CodeQL findings fail the job. Development APKs are available as workflow artifacts.
+Pushes to `main` and `codex/beta`, pull requests and a weekly schedule run the build, JVM tests, security-gate regression tests, dependency age/integrity checks, GitHub advisory audit, Gitleaks secret scanning, actionlint, Android manifest policy, translation parity and CodeQL for Java/Go/C/Python/Actions. High-severity CodeQL findings fail the job. Development APKs are available as workflow artifacts.
 
 CI downloads have a **seven-day cooldown**, exact versions and SHA-256 checksums. Actions are pinned to full commits and their release age is checked before execution. The CodeQL bundle is explicitly locked; the build never requests an unpinned latest SDK/JDK. See [SECURITY.md](SECURITY.md) for the trusted runner-image boundary and failure behavior.
 
-Push a semantic version tag such as `v0.1.0` to trigger the release workflow. Security checks run first. Only then does it build and sign `anautomat.apk`, attest provenance and publish an APK plus `SHA256SUMS` to GitHub Releases. Signing requires these repository secrets:
+Develop stable releases on `main` and previews on `codex/beta`. Push a tag such as `v1.6.1` to publish a stable release as Latest. Tags such as `v1.7.0-beta.1` publish a GitHub prerelease and preserve the stable download link. Beta numbers run from 1 through 99 and require patch zero. Stable patch numbers run from 0 through 900. The remaining 99 version codes precede the next minor or major release so Android can upgrade a beta to the final release. Security checks run first. Only then does it build and sign `anautomat.apk`, attest provenance and publish an APK plus `SHA256SUMS` to GitHub Releases. Signing requires these repository secrets:
 
 - `ANDROID_KEYSTORE_BASE64`: base64-encoded PKCS12 release keystore.
 - `ANDROID_KEYSTORE_PASSWORD`: the store/key password.
