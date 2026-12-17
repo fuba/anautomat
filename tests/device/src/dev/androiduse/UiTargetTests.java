@@ -16,8 +16,8 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput;
- public void onCreate(Bundle state){super.onCreate(state);throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential;
+ public void onCreate(Bundle state){super.onCreate(state);sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
   if(pixels){result.putString("stream",livePixels(host));finish(status,result);return;}
@@ -31,7 +31,7 @@ public final class UiTargetTests extends Instrumentation {
    }finally{if(terra)config.chat.selectModel(original);}
    finish(status,result);return;
   }
-  if(display){result.putString("stream",liveDisplay(host));finish(status,result);return;}
+  if(display||survey){result.putString("stream",liveDisplay(host));finish(status,result);return;}
   EditText[] field={null};TextView[] outcome={null};
   runOnMainSync(()->{LinearLayout layout=new LinearLayout(host);layout.setOrientation(1);layout.setPadding(24,64,24,24);
    field[0]=new EditText(host);field[0].setHint("Result");field[0].setId(android.R.id.edit);layout.addView(field[0]);
@@ -265,6 +265,75 @@ public final class UiTargetTests extends Instrumentation {
    return "Live choice verified loop plan="+(planned-start)+" times="+Arrays.toString(times)+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
   }finally{automation.setOnAccessibilityEventListener(null);}
  }
+ String survey(Activity host,UiAutomation automation,TimingService service,DirectPlanner planner,JSONObject obs)throws Exception{
+  long start=SystemClock.uptimeMillis();
+  planner.prepare();
+  AccessibilityNodeInfo root=automation.getRootInActiveWindow();
+  if(root==null||!"com.google.android.deskclock".contentEquals(root.getPackageName()))throw new AssertionError("Clock unavailable");
+  JSONArray tree=new JSONArray(),safe=new JSONArray();service.tree(root,tree,0);
+  for(int i=0;i<tree.length();i++){
+   String label=tree.getJSONObject(i).optString("text");
+   if(Arrays.asList("Stopwatch","World Clock","Timers").contains(label))safe.put(new JSONObject().put("text",label));
+  }
+  obs.put("step",0).put("history",new JSONArray()).put("nodes",safe).put("package","com.google.android.deskclock")
+     .put("goal","Read these three Android settings without changing anything. Report the display brightness percentage, the current audio output device shown under Sound, and the date shown under Date & time. Copy each value exactly in English.");
+  if(sequential)obs.put("goal",obs.getString("goal")+" Use open_screen separately for each setting.");
+  service.lastObservation=new JSONObject(obs.toString());
+  JSONObject action=planner.next(obs,(k,v)->{});
+  long planned=SystemClock.uptimeMillis();
+  if(!sequential&&!"read_screens".equals(action.optString("type")))throw new AssertionError("Expected survey, received "+action.optString("type"));
+  JSONArray pages=sequential?new JSONArray():action.getJSONArray("screens");
+  java.util.Set<String> requested=new java.util.HashSet<>(Arrays.asList("display","sound","date_time"));
+  for(int i=0;i<pages.length();i++){
+   String page=pages.getString(i);
+   if(!requested.remove(page)||!"com.android.settings".equals(service.systemScreen(page).getPackage()))throw new AssertionError("Unexpected page");
+  }
+  if(!sequential&&!requested.isEmpty())throw new AssertionError("Missing page");
+  JSONArray history=new JSONArray();
+  String[] values=new String[3];
+  long read=planned;
+  for(int i=1;i<=3;i++){
+   if(sequential||i==1){
+    JSONObject op=i==1?action:planner.next(obs,(k,v)->{});
+    if(sequential&&(!"open_screen".equals(op.optString("type"))||!requested.remove(op.optString("screen"))
+      ||!"com.android.settings".equals(service.systemScreen(op.getString("screen")).getPackage())))throw new AssertionError("Unexpected sequential request");
+    history.put(op);
+    CountDownLatch done=new CountDownLatch(1);
+    runOnMainSync(()->{service.done=done;service.started=start;service.execute(op,service.generation);});
+    if(!done.await(10,TimeUnit.SECONDS)||!"com.android.settings".equals(service.foreground))throw new AssertionError("Survey failed");
+    read=SystemClock.uptimeMillis();
+   }
+   JSONObject event;
+   if(sequential){
+    JSONArray labels=new JSONArray();
+    for(int j=0;j<service.captured.length();j++){
+     JSONObject n=service.captured.getJSONObject(j);
+     if(!n.optBoolean("editable"))labels.put(n.optString("text"));
+    }
+    event=new JSONObject().put("status","observed").put("requested",history.getJSONObject(history.length()-1).getString("screen")).put("labels",labels);
+   }else event=service.history.getJSONObject(i);
+   if(!"observed".equals(event.optString("status")))throw new AssertionError("Interrupted "+event.optString("error"));
+   String page=event.getString("requested");
+   JSONArray labels=event.getJSONArray("labels"),filtered=new JSONArray();
+   for(int j=0;j<labels.length();j++){
+    String text=labels.getString(j);
+    if(page.equals("display")&&text.matches("[0-9]{1,3}%"))values[0]=text;
+    else if(page.equals("sound")&&text.equals("This phone"))values[1]=text;
+    else if(page.equals("date_time")&&text.matches("[A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}"))values[2]=text;
+    else if(!Arrays.asList("Brightness level","Audio will play on","Date","Display & touch","Media volume","Automatic date and time").contains(text))continue;
+    filtered.put(text);
+   }
+   history.put(new JSONObject(event.toString()).put("labels",filtered));
+   if(sequential)obs.put("package",service.foreground).put("step",i).put("history",new JSONArray(history.toString())).put("nodes",new JSONArray());
+  }
+  for(int i=0;i<3;i++)if(values[i]==null)throw new AssertionError("Missing value "+i+" "+history.toString());
+  obs.put("package",service.foreground).put("step",sequential?3:1).put("nodes",new JSONArray()).put("history",history);
+  JSONObject answer=planner.next(obs,(k,v)->{});
+  if(!"done".equals(answer.optString("type")))throw new AssertionError("No answer");
+  for(String value:values)if(!answer.getString("reason").contains(value))throw new AssertionError("Incorrect response");
+  long end=SystemClock.uptimeMillis();
+  return "Survey verified sequential="+sequential+" plan="+(planned-start)+" pages="+(read-planned)+" answer="+(end-read)+" total="+(end-start)+" ms\n";
+ }
  // Opt-in benchmark. Share only allowlisted labels and a brightness percentage.
  String liveDisplay(Activity host)throws Exception{
   final String clock="com.google.android.deskclock",settings="com.android.settings",label="Display & touch";
@@ -287,6 +356,7 @@ public final class UiTargetTests extends Instrumentation {
      .put("apps",new JSONArray().put(new JSONObject().put("package",settings).put("label","Settings"))
        .put(new JSONObject().put("package",clock).put("label","Clock")))
      .put("vision","nodes").put("width",1080).put("height",2400);
+   if(survey)return survey(host,automation,service,planner,obs);
    long start=SystemClock.uptimeMillis();
    planner.prepare();
    int stage=0;

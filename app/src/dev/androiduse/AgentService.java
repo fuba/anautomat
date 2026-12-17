@@ -25,6 +25,48 @@ public class AgentService extends AccessibilityService {
  private String finishMarker,finishPackage;
  long lastScreenshot;
  private JSONObject loop;
+ private JSONArray pages;
+ private String expectedApp,previousLabels;
+ private int pageIndex;
+ private void finishReading(){
+  pages=null;expectedApp=null;previousLabels=null;pageIndex=0;
+ }
+ private void openPage(String screen,int id)throws Exception{
+  Intent intent=systemScreen(screen);
+  if(pages!=null)expectedApp=intent.getPackage();
+  pendingObservation=new PendingObservation(new JSONObject().put("type","launch").put("package",intent.getPackage()),id);
+  startActivity(intent);
+  pendingObservation.completed();
+ }
+ private boolean readPage(JSONObject request,int id,boolean password)throws Exception{
+  JSONArray nodes=request.getJSONArray("nodes");
+  boolean safe=!password&&expectedApp.equals(request.optString("package"))&&!Observation.needsImage(nodes,false);
+  JSONArray labels=new JSONArray();
+  if(safe){
+   int size=0;
+   for(int i=0;i<nodes.length();i++){
+    JSONObject node=nodes.getJSONObject(i);
+    if(node.optBoolean("editable"))continue;
+    String text=node.optString("text","");
+    if(text.isEmpty())text=node.optString("description","");
+    if(text.trim().isEmpty())continue;
+    size+=text.length();
+    if(size>6000||labels.length()>=100){safe=false;break;}
+    labels.put(text);
+   }
+  }
+  if(!safe||labels.length()<2||labels.toString().equals(previousLabels)){
+   remember(failure("read_screens","interrupted","Cannot reliably read "+pages.getString(pageIndex)));
+   finishReading();return false;
+  }
+  previousLabels=labels.toString();
+  remember(new JSONObject().put("type","tool_result").put("tool","read_screens").put("status","observed")
+     .put("requested",pages.getString(pageIndex)).put("package",expectedApp).put("labels",labels));
+  if(++pageIndex>=pages.length()){finishReading();return false;}
+  try{openPage(pages.getString(pageIndex),id);}
+  catch(Exception e){replan(id,"action_failed",failure("read_screens","failed","Screen unavailable"));}
+  return true;
+ }
  private int remaining,loopCompleted;
  private final java.util.Set<String> tapped=new java.util.HashSet<>();
  private String loopApp,loopNodes;
@@ -241,6 +283,7 @@ public class AgentService extends AccessibilityService {
    }
    boolean password=false;
    for(int i=0;i<nodes.length();i++)if(nodes.getJSONObject(i).optBoolean("password"))password=true;
+   if(pages!=null&&readPage(request,id,password))return;
    if(loop!=null){
     request.put("vision",password?"unavailable":"nodes");
     if(advanceLoop(request,id))return;
@@ -413,12 +456,13 @@ public class AgentService extends AccessibilityService {
    finishMarker=a.optString("finish_when",null);
    finishPackage=lastObservation.optString("package");
    if(type.equals("macro")){runMacro(new MacroPlan(a.getJSONArray("actions"),screenWidth,screenHeight),id);return;}
-   if(type.equals("open_screen")){
+   if(type.equals("open_screen")||type.equals("read_screens")){
     try{
-     Intent intent=systemScreen(a.getString("screen"));
-     pendingObservation=new PendingObservation(new JSONObject().put("type","launch").put("package",intent.getPackage()),id);
-     startActivity(intent);
-     pendingObservation.completed();
+     if(type.equals("read_screens")){
+      Protocol.validateAction(a,screenWidth,screenHeight);
+      pages=a.getJSONArray("screens");pageIndex=0;
+      openPage(pages.getString(0),id);
+     }else openPage(a.getString("screen"),id);
     }catch(Exception unavailable){replan(id,"action_failed",failure(type,"failed","System screen unavailable. Use normal navigation."));}
     return;
    }
@@ -450,6 +494,8 @@ public class AgentService extends AccessibilityService {
    default:throw new IOException("Unknown screen");
   }
   Intent intent=new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  // A reused Settings task can otherwise reopen whichever subpage was last on top.
+  if(!screen.equals("alarms")&&!screen.equals("timers"))intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
   android.content.pm.ResolveInfo handler=getPackageManager().resolveActivity(intent,
       android.content.pm.PackageManager.MATCH_DEFAULT_ONLY|android.content.pm.PackageManager.MATCH_SYSTEM_ONLY);
   if(handler==null||handler.activityInfo==null||!handler.activityInfo.exported||"android".equals(handler.activityInfo.packageName)
@@ -619,6 +665,7 @@ public class AgentService extends AccessibilityService {
  }
  void automationFailed(String reason,int id){if(!running||generation!=id)return;if(floating!=null)floating.reveal();pauseGoal(reason+"\n"+I18n.text(this,"error_paused"));}
  void clearPendingObservation(){
+  finishReading();
   finishMarker=null;finishPackage=null;
   if(pendingObservation!=null){handler.removeCallbacks(pendingObservation);pendingObservation=null;}
  }

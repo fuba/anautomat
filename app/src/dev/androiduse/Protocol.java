@@ -88,6 +88,17 @@ public final class Protocol {
    "display","sound","wifi","bluetooth","storage","date_time","language","battery_saver","apps","notifications","device_info","location","alarms","timers"));
  public static JSONObject validateAction(JSONObject action,int width,int height)throws Exception{
   String tool=action.getString("type");
+  if(tool.equals("read_screens")){
+   JSONArray screens=action.getJSONArray("screens");
+   if(action.length()!=3||!(action.get("reason") instanceof String)||screens.length()<2||screens.length()>6)
+    throw new IOException("Expected 2 to 6 system screens");
+   Set<String> unique=new HashSet<>();
+   for(int i=0;i<screens.length();i++){
+    if(!(screens.get(i) instanceof String)||!SCREENS.contains(screens.getString(i))||!unique.add(screens.getString(i)))
+     throw new IOException("Invalid or duplicate system screen");
+   }
+   return action;
+  }
   if(tool.equals("open_screen")){
    if(action.length()!=3||!(action.get("reason") instanceof String)||!(action.get("screen") instanceof String)
       ||!SCREENS.contains(action.getString("screen")))throw new IOException("Invalid system screen");

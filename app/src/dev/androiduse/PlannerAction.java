@@ -172,6 +172,8 @@ final class PlannerAction {
   }
   variants.put(action(other.toArray(new String[0])));
   variants.put(action("ask_user").put("text",field("string")));
+  variants.put(action("read_screens").put("screens",field("array").put("minItems",2).put("maxItems",6)
+      .put("items",field("string").put("enum",new JSONArray(Protocol.SCREENS)))));
   variants.put(action("open_screen").put("screen",field("string").put("enum",new JSONArray(Protocol.SCREENS))));
   variants.put(action("react").put("cases",field("array").put("minItems",1).put("maxItems",8)
       .put("items",strict(new JSONObject().put("when",field("string")).put("target",field("string"))))));

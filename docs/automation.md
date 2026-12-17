@@ -57,6 +57,14 @@ The current comparison uses native JPEG versus preview JPEG with each of four la
 
 In the earlier PNG versus native JPEG comparison at commit `d040d9d`, the first run used random button requests and the reverse run targeted all four positions. All eight taps landed inside their requested buttons. On this textured test image, PNG produced 1,956,572 Base64 characters and JPEG produced 478,068. Encoding took 258–295 ms and 13–15 ms respectively. Median elapsed times including network, inference and tap were 12.082 s and 5.219 s. These measurements do not estimate performance on flat screens, dense text or other devices.
 
+## Reading several system pages
+
+For a read-only question involving multiple system pages, `read_screens` opens two to six distinct destinations from the same list as `open_screen`. It collects visible non-editable labels in tree order. They enter model history as untrusted tool results with the requested destination and observed package. The page name is not proof of its contents. Android may restore a different view. The model must check the visible information. Missing handlers, a package mismatch, password fields, sparse or visual trees, excessive text, or two identical successive label lists interrupt the sequence. Pausing cancels remaining launches. Normal observation resumes on the last page.
+
+On the English AndroidUse_Test emulator, `./scripts/test-device.ps1 -LiveSurvey` starts in Clock and asks ChatGPT for display brightness, audio output and date. The test resets the Settings task and allows only these three pages. It sends a filtered subset of labels and checks all three values against the reply. Use `-SequentialSurvey` to request one page per turn. Both options use ChatGPT quota.
+
+On 2026-12-17 five successful batched trials took 8.961, 7.155, 10.826, 9.508 and 7.385 seconds. Three sequential trials took 12.777, 13.619 and 12.478 seconds. This small comparison includes planning and answering, and excludes the initial test setup. It measures settings navigation on a single device.
+
 ## Action timing
 
 The planner returns a single typed action. Only fields relevant to that action are required. A tap needs its type, reason and two coordinates. The host waits for a completed response and validates the action before dispatch. The model receives a compact copy of visible nodes with empty strings and false flags omitted. Starlark retains the full node dictionaries.
@@ -271,7 +279,7 @@ For example, ask: “Save this as check_display.star for reuse,” then in a lat
 
 ## Screen observation and follow-up questions
 
-Both connections use the Responses API. The planner receives screen bounds and visible accessibility nodes. With fewer than three labeled nodes, 350 collected nodes, a SurfaceView or a TextureView, the host requests a screenshot automatically. Otherwise the planner can return `inspect_screen` to request an image on its next step. An image observation or failed capture omits that action from the schema. Visible password nodes suppress screenshot capture and their values are omitted. If capture fails and no nodes are available, the Goal pauses. The sandbox never receives image bytes.
+Both connections use the Responses API. The planner receives screen bounds and visible accessibility nodes. With fewer than three labeled nodes, 350 collected nodes, a SurfaceView or a TextureView, the host requests a screenshot automatically. Otherwise the planner can return `inspect_screen` to request an image on its next step. A native image observation or failed capture omits that action from the schema. A preview allows a native follow-up. Visible password nodes suppress screenshot capture and their values are omitted. If capture fails and no nodes are available, the Goal pauses. The sandbox never receives image bytes.
 
 The top-level `ask_user` action puts one question in `text` (up to 500 characters). A pending question pauses the Goal and invalidates the previous generation. Replies are limited to 2,000 characters. The current question and draft are shared between the app and menu. The shared remember checkbox defaults to on. Turn it off to omit the text from saved answers and store a placeholder in the conversation. Sending a reply adds one `user_answer` event to the planner history and resumes with a fresh observation. Stop discards the pending reply. Neither action is allowed in a macro.
 

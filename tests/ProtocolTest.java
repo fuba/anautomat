@@ -136,6 +136,10 @@ public final class ProtocolTest {
    reject(()->Protocol.validateAction(open.put("package","evil"),900,1600));
   }
   reject(()->Protocol.validateAction(new JSONObject("{type:'open_screen',reason:'View',screen:'android.intent.action.VIEW'}"),900,1600));
+  JSONObject pages=new JSONObject("{type:'read_screens',reason:'Read',screens:['display','sound','date_time']}");
+  check(Protocol.validateAction(pages,900,1600)==pages);
+  for(String list:new String[]{"[]","['display']","['sound','sound']","['sound','unknown']","['display',null]","['display','sound','wifi','bluetooth','storage','date_time','apps']"})
+   reject(()->Protocol.validateAction(pages.put("screens",new JSONArray(list)),900,1600));
   JSONObject loop=new JSONObject("{type:'screen_loop',reason:'Read',code:'pass',input:null,steps:5}");
   check(Protocol.validateAction(loop,900,1600)==loop);
   check(Protocol.validateAction(loop.put("steps",Protocol.MAX_LOOP),900,1600)==loop);
