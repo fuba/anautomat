@@ -94,6 +94,27 @@ public final class UiTargetTests extends Instrumentation {
     forms[fast][round]=service.elapsed;
    }
    for(long[] row:forms)Arrays.sort(row);
+   runOnMainSync(()->{
+    LinearLayout panel=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
+    TextView status=(TextView)panel.getChildAt(2);
+    status.setText("WAITING");
+    Button next=new Button(host);next.setAllCaps(false);next.setText("Details");next.setVisibility(android.view.View.GONE);
+    next.setOnClickListener(v->{status.setText("PASS");next.setVisibility(android.view.View.GONE);});
+    Button start=new Button(host);start.setAllCaps(false);start.setText("Browse");
+    start.setOnClickListener(v->next.postDelayed(()->next.setVisibility(android.view.View.VISIBLE),250));
+    panel.addView(start);panel.addView(next);
+   });
+   waitForIdleSync();SystemClock.sleep(100);
+   JSONObject route=PlannerAction.decode(new JSONObject("{action:{type:'navigate',reason:'Test',path:['Browse','Details']}}").toString(),observation);
+   CountDownLatch arrived=new CountDownLatch(1);
+   runOnMainSync(()->{service.done=arrived;service.started=SystemClock.uptimeMillis();service.execute(route,1);});
+   if(!arrived.await(4,TimeUnit.SECONDS)||!service.pass)throw new AssertionError("Navigation failed");
+   long navigation=service.elapsed;
+   String navTime=compare?liveNavigation(host,service,true)+liveNavigation(host,service,false):"";
+   runOnMainSync(()->{
+    LinearLayout panel=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
+    panel.removeViews(panel.getChildCount()-2,2);
+   });
    CountDownLatch cancelled=new CountDownLatch(1);
    JSONObject wait=new JSONObject().put("type","wait").put("reason","Wait");
    runOnMainSync(()->{
@@ -106,11 +127,62 @@ public final class UiTargetTests extends Instrumentation {
    runOnMainSync(()->{service.history=new JSONArray();service.running=true;});
    String online=live?liveForm(host,service,false):"";
    if(compare)online+=liveForm(host,service,true);
-   return online+"Macro vs form to verified PASS (ms) "+Arrays.deepToString(forms)+"\nText to fresh tree (ms) "+Arrays.toString(times)+", median "+times[times.length/2]+"\n";
+   return navTime+online+"Navigation including 250 ms reveal (ms) "+navigation+"\nMacro vs form to verified PASS (ms) "+Arrays.deepToString(forms)+"\nText to fresh tree (ms) "+Arrays.toString(times)+", median "+times[times.length/2]+"\n";
   }finally{
    automation.setOnAccessibilityEventListener(null);
    runOnMainSync(()->{service.running=false;service.isolated.writer.shutdown();service.handler.removeCallbacksAndMessages(null);});
   }
+ }
+ String liveNavigation(Activity host,TimingService service,boolean batch)throws Exception{
+  DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+  if(planner.api)throw new AssertionError("Benchmark requires ChatGPT");
+  try{
+   runOnMainSync(()->{
+    LinearLayout panel=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
+    ((TextView)panel.getChildAt(2)).setText("WAITING");
+   });
+   waitForIdleSync();SystemClock.sleep(200);
+   service.history=new JSONArray();service.local=false;
+   long started=SystemClock.uptimeMillis();
+   JSONObject obs=new JSONObject().put("package",host.getPackageName()).put("width",900).put("height",1600)
+      .put("goal","In this test menu tap Browse then Details, which appears after Browse. Inspect PASS afterwards. Only navigate these two read-only items. "+(batch?"Use navigate.":"Use one tap_target per turn."))
+      .put("vision","nodes");
+   String[] labels={"Browse","Details"};
+   for(int i=0;i<=(batch?1:2);i++){
+    AccessibilityNodeInfo root=service.getRootInActiveWindow();
+    if(root==null||!host.getPackageName().contentEquals(root.getPackageName()))throw new AssertionError("Not test app");
+    UiTarget.find(root,"Browse",false);
+    JSONArray nodes=new JSONArray();service.tree(root,nodes,0);
+    obs.put("nodes",nodes).put("step",i).put("history",service.history);
+    JSONObject action=planner.next(obs,(k,v)->{});
+    if(i==(batch?1:2)){
+     if(!service.pass||!"done".equals(action.optString("type")))throw new AssertionError("Unverified navigation");
+     break;
+    }
+    if(batch&&!"macro".equals(action.optString("type")))throw new AssertionError("Expected navigate");
+    JSONArray ops=batch?action.getJSONArray("actions"):new JSONArray().put(action);
+    if(ops.length()!=(batch?2:1))throw new AssertionError("Bad count");
+    for(int j=0;j<ops.length();j++){
+     JSONObject op=ops.getJSONObject(j);
+     if(!"tap_target".equals(op.optString("type"))||!labels[i+j].equals(op.optString("target"))
+        ||!host.getPackageName().equals(op.optString("expect_package"))||(j==1&&!op.optBoolean("await_new")))throw new AssertionError("Unexpected test action");
+    }
+    CountDownLatch done=new CountDownLatch(1);
+    runOnMainSync(()->{service.done=done;service.started=started;service.execute(action,service.generation);});
+    if(!done.await(5,TimeUnit.SECONDS))throw new AssertionError("Navigation timeout");
+    if(!batch&&i==0)UiTarget.find(awaitDetails(service),"Details",false);
+   }
+   return "Live navigation batch="+batch+" ws="+planner.socketTurns+" total ms="+(SystemClock.uptimeMillis()-started)+"\n";
+  }finally{planner.cancel();}
+ }
+ AccessibilityNodeInfo awaitDetails(TimingService service)throws Exception{
+  long deadline=SystemClock.uptimeMillis()+1500;
+  do{
+   AccessibilityNodeInfo root=service.getRootInActiveWindow();
+   if(UiTarget.lookup(root,"Details",false)!=null)return root;
+   SystemClock.sleep(20);
+  }while(SystemClock.uptimeMillis()<deadline);
+  throw new AssertionError("No Details");
  }
  // Explicit opt-in only. Send the fixture, never a real workspace or installed apps.
  String liveForm(Activity host,TimingService service,boolean https)throws Exception{

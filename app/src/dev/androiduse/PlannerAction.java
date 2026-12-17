@@ -23,6 +23,19 @@ final class PlannerAction {
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
   Object finish=action.remove("finish_when");
   if("form".equals(action.optString("type")))action=form(action,observation);
+  if("navigate".equals(action.optString("type"))){
+   String pkg=observation.optString("package","");
+   JSONArray path=action.getJSONArray("path"),steps=new JSONArray();
+   java.util.Set<String> seen=new java.util.HashSet<>();
+   if(action.length()!=3||pkg.isEmpty()||pkg.equals("null")||path.length()<2||path.length()>6)throw new IOException("Invalid navigation path");
+   for(int i=0;i<path.length();i++){
+    if(!(path.get(i) instanceof String)||!seen.add(path.getString(i)))throw new IOException("Expected distinct navigation targets");
+    JSONObject tap=new JSONObject().put("type","tap_target").put("target",path.get(i)).put("expect_package",pkg).put("delay_ms",0);
+    if(i>0)tap.put("await_new",true);
+    steps.put(tap);
+   }
+   action=new JSONObject().put("type","macro").put("reason",action.get("reason")).put("actions",steps);
+  }
   Protocol.validateAction(action,observation.getInt("width"),observation.getInt("height"));
   String type=action.getString("type");
   if(type.equals("inspect_screen")&&!"nodes".equals(observation.optString("vision")))throw new IOException("Image already requested");
@@ -122,6 +135,7 @@ final class PlannerAction {
   }
   variants.put(action(other.toArray(new String[0])));
   variants.put(action("ask_user").put("text",field("string")));
+  variants.put(action("navigate").put("path",field("array").put("items",field("string")).put("minItems",2).put("maxItems",6)));
   variants.put(action("form").put("fields",field("array").put("minItems",1).put("maxItems",MacroPlan.MAX_ACTIONS)
       .put("items",strict(new JSONObject().put("target",field("string")).put("text",field("string")))))
       .put("tap",nullable("string")));

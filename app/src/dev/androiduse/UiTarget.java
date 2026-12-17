@@ -5,8 +5,13 @@ import android.view.accessibility.AccessibilityNodeInfo;
 /** Exact, unique, visible targets. Resolve immediately before the operation. */
 final class UiTarget {
  static AccessibilityNodeInfo find(AccessibilityNodeInfo root,String target,boolean editable)throws Exception{
+  AccessibilityNodeInfo match=lookup(root,target,editable);
+  if(match==null)throw new Exception("UI target not found: "+target);
+  return match;
+ }
+ static AccessibilityNodeInfo lookup(AccessibilityNodeInfo root,String target,boolean editable)throws Exception{
   AccessibilityNodeInfo[] found={null};int[] count={0};scan(root,target,editable,0,count,found);
-  if(found[0]==null)throw new Exception("UI target not found: "+target);return found[0];
+  return found[0];
  }
  static void scan(AccessibilityNodeInfo node,String target,boolean editable,int depth,int[] count,AccessibilityNodeInfo[] found)throws Exception{
   if(node==null)return;if(depth>18||count[0]++>=350)throw new Exception("UI tree exceeds target lookup budget");

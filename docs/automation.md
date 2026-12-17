@@ -8,6 +8,8 @@ The planner returns a single typed action. Only fields relevant to that action a
 
 For a unique label or resource ID, the planner can use `fill` or `tap_target` directly. The host binds these actions to the observed app and resolves the target again at dispatch. A predictable sequence such as filling two fields and tapping a button can share one guarded macro. A fresh observation verifies the result.
 
+For predictable read-only menus, `{"type":"navigate","path":["Browse","Details"],"reason":"Open details"}` binds two to six distinct tap targets to the current package. Before a tap the next target must be absent. Accessibility changes wake the wait for that target, with an 80 ms polling fallback and a 1,800 ms timeout. Each tap still requires a fresh unique match. A package mismatch, timeout or ambiguous target stops the batch. The planner must avoid this action for confirmations, changes and permissions. The device cannot infer the meaning of a button from its label. A fresh observation goes back to the model for verification.
+
 After an operation completes, the service waits for relevant accessibility changes to settle. Timing starts at dispatch so changes during a gesture count, but observation always waits for the completion callback. The minimum and timeout below run from completion. Each relevant event restarts the quiet period up to the timeout.
 
 | Operation | Minimum | Quiet period | Timeout without a stable change |
@@ -36,7 +38,9 @@ A `form` expands into same-app fills and an optional final target click. The app
 
 For an explicit goal clause such as “Finish when PASS is visible.” the planner may propose `finish_when` for a final tap. Only a new unique non-editable, non-clickable exact text match in the same package can finish locally. Ambiguous or missing evidence goes back to the model. This does not prove anything outside the observed screen.
 
-Use `./scripts/test-device.ps1 -LiveForm` on a dedicated, signed-in ChatGPT test emulator. `-CompareTransport` requires model verification and runs the same fixture over WebSocket followed by HTTPS. Both options consume ChatGPT usage. The harness sends a synthetic form without the user's workspace, and checks the resulting field value and PASS label independently.
+Use `./scripts/test-device.ps1 -LiveForm` on a dedicated, signed-in ChatGPT test emulator. `-CompareTransport` requires model verification and runs the same fixture over WebSocket followed by HTTPS. It also compares a requested navigation batch with individual tap requests on a synthetic menu that reveals Details 250 ms after Browse. Both options consume ChatGPT usage. The harness sends synthetic fixtures without the user's workspace, and checks the resulting field value and PASS label independently.
+
+On 2026-12-17 one paired menu test with gpt-6.3-astra took 6.122 seconds for navigate (two model calls) and 9.874 seconds for individual taps (three calls), including model verification over WebSocket. Each prompt explicitly requested its strategy. This measures the strategies on one fixture, not automatic selection or general device speed.
 
 Four paired runs with gpt-6.3-astra took 5.212, 5.602, 6.040 and 6.809 seconds via WebSocket and 6.562, 7.451, 5.441 and 6.266 seconds via HTTPS. Each transport won twice. The samples include two model calls and native execution. They exclude cold app startup, screenshots, the floating menu and unrelated applications. The fixed order, small sample and variable network latency limit the comparison.
 

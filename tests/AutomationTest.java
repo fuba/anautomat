@@ -35,6 +35,8 @@ public final class AutomationTest {
  }
  static final class Driver implements MacroExecution.Driver{
   int calls;Runnable completion;Consumer<String> failure;String pkg="com.example.app";boolean text=true;
+  boolean shown;
+  public boolean visible(String target){return shown;}
   public String packageName(){return pkg;}public boolean containsText(String value){return text;}
   public void perform(JSONObject action,Runnable success,Consumer<String> error){calls++;completion=success;failure=error;}
  }
@@ -48,6 +50,24 @@ public final class AutomationTest {
   driver=new Driver();driver.text=false;clock=new Clock();result=new ArrayList<>();run=execution(plan,driver,clock,result);run.start();check(driver.calls==0&&result.size()==1);
   driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(plan,driver,clock,result);run.start();driver.failure.accept("rejected");driver.completion.run();clock.advance(30000);check(driver.calls==1&&result.size()==1&&result.get(0).getInt("completed")==0);
   driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(plan,driver,clock,result);run.start();clock.advance(MacroExecution.TIMEOUT);driver.completion.run();check(result.size()==1&&result.get(0).getBoolean("in_flight")&&driver.calls==1);
+  JSONObject screen=new JSONObject("{package:'com.example.app',width:100,height:100}");
+  JSONObject route=new JSONObject("{action:{type:'navigate',reason:'Browse',path:['System','Languages']}}");
+  MacroPlan nav=new MacroPlan(PlannerAction.decode(route.toString(),screen).getJSONArray("actions"),100,100);
+  check(nav.actions.getJSONObject(1).getBoolean("await_new"));
+  route.getJSONObject("action").getJSONArray("path").put(1,"System");
+  reject(()->PlannerAction.decode(route.toString(),screen));
+  for(int mode=0;mode<4;mode++){
+   driver=new Driver();clock=new Clock();result=new ArrayList<>();run=execution(nav,driver,clock,result);
+   run.start();driver.completion.run();clock.advance(120);check(driver.calls==1);
+   if(mode==1)run.cancel("paused");
+   if(mode==2)driver.pkg="other";
+   driver.shown=mode!=3;run.changed();clock.advance(0);
+   if(mode==0){check(driver.calls==2);driver.completion.run();}
+   clock.advance(2500);
+   if(mode!=0)check(driver.calls==1);
+   if(mode==1)check(result.isEmpty());
+   else check(result.size()==1&&result.get(0).getString("status").equals(mode==0?"completed":"failed"));
+  }
   reject(()->new MacroPlan(new JSONArray(),100,100));
   for(String json:new String[]{"[{type:'macro',actions:[]}]","[{type:'run_code',code:'return 1;'}]","[{type:'tap',x:100,y:1}]","[{type:'wait',delay_ms:-1}]","[{type:'wait',delay_ms:0.5}]","[{type:'wait',delay_ms:'0'}]","[{type:'wait',delay_ms:9007199254740992}]","[{type:'home',expect_package:''}]","[{type:'home',expect_text:4}]","[{type:'home',unknown:true}]","[{type:'home'},{type:'shell'}]"})reject(()->new MacroPlan(new JSONArray(json),100,100));
   check(MacroPlan.guard(new JSONObject().put("expect_text",JSONObject.NULL),"expect_text").isEmpty());

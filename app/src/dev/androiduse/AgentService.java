@@ -25,6 +25,7 @@ public class AgentService extends AccessibilityService {
  public void onAccessibilityEvent(AccessibilityEvent e){
   boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
   if(web!=null&&window)web.changed();
+  if(macro!=null&&(window||e.getEventType()==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED))macro.changed();
   PendingObservation pending=pendingObservation;
   if(pending==null||e.getPackageName()==null)return;
   String source=e.getPackageName().toString();
@@ -405,6 +406,7 @@ public class AgentService extends AccessibilityService {
  void runMacro(MacroPlan plan,int id,String trace){
   if(!running||id!=generation)return;macroTrace=trace;archive().artifact(trace+".macro.json","application/json",plan.actions.toString());MacroExecution[] current=new MacroExecution[1];
   MacroExecution run=new MacroExecution(plan,new MacroExecution.Driver(){
+   public boolean visible(String target)throws Exception{return UiTarget.lookup(getRootInActiveWindow(),target,false)!=null;}
    public String packageName(){AccessibilityNodeInfo root=getRootInActiveWindow();return root==null?"":String.valueOf(root.getPackageName());}
    public boolean containsText(String text){return visibleText(getRootInActiveWindow(),text,0,new int[1]);}
    public void perform(JSONObject action,Runnable success,java.util.function.Consumer<String> failure){
@@ -412,6 +414,12 @@ public class AgentService extends AccessibilityService {
     log(I18n.text(AgentService.this,"macro_progress",current[0].completed+1,plan.count)+" • "+action.optString("type"));
     beforeInput(action,id,()->{
      if(macro!=current[0])return;
+     JSONObject following=plan.actions.optJSONObject(current[0].completed+1);
+     if(following!=null&&following.optBoolean("await_new")){
+      try{
+       if(visible(following.getString("target"))){failure.accept("Next navigation target already visible");return;}
+      }catch(Exception e){failure.accept("Cannot verify navigation path");return;}
+     }
      if(current[0].completed+1==plan.count)pendingObservation=new PendingObservation(action,id);
      performPrimitive(action,id,()->{
       if(!running||generation!=id||macro!=current[0])return;

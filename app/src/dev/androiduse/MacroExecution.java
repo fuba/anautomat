@@ -6,10 +6,14 @@ import org.json.*;
 /** Sequential callback execution, never parallel taps. Cancellation discards the remaining batch. */
 final class MacroExecution {
  static final long TIMEOUT=20000;
- interface Driver {String packageName();boolean containsText(String text);void perform(JSONObject action,Runnable success,Consumer<String> failure);}
+ interface Driver {boolean visible(String target)throws Exception;String packageName();boolean containsText(String text);void perform(JSONObject action,Runnable success,Consumer<String> failure);}
  interface Scheduler {void post(Runnable task,long delay);void remove(Runnable task);}
  final MacroPlan plan;final Driver driver;final Scheduler scheduler;final LongSupplier clock;final Consumer<JSONObject> result;
  int completed;boolean active,inFlight;long deadline;
+ private long waitingUntil;
+ void changed(){
+  if(active&&waitingUntil!=0){scheduler.remove(advance);scheduler.post(advance,0);}
+ }
  private final Runnable advance=this::next;
  private final Runnable watchdog=()->finish("failed","Macro operation timed out");
  MacroExecution(MacroPlan plan,Driver driver,Scheduler scheduler,LongSupplier clock,Consumer<JSONObject> result){this.plan=plan;this.driver=driver;this.scheduler=scheduler;this.clock=clock;this.result=result;}
@@ -25,6 +29,16 @@ final class MacroExecution {
    JSONObject action=plan.actions.getJSONObject(completed);
    String expected=MacroPlan.guard(action,"expect_package");
    if(!expected.isEmpty()&&!expected.equals(driver.packageName())){finish("failed","Macro package guard failed");return;}
+   if(action.optBoolean("await_new")){
+    long now=clock.getAsLong();
+    if(waitingUntil!=0&&now>=waitingUntil){finish("failed","Navigation target timed out");return;}
+    if(!driver.visible(action.getString("target"))){
+     if(waitingUntil==0)waitingUntil=now+1800;
+     scheduler.post(advance,80);
+     return;
+    }
+    waitingUntil=0;
+   }
    String text=MacroPlan.guard(action,"expect_text");
    if(!text.isEmpty()&&!driver.containsText(text)){finish("failed","Macro text guard failed");return;}
    int index=completed;
