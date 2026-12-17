@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -41,9 +41,39 @@ if($LiveReact){
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Live branch plan ms='){throw 'Live branch benchmark failed'}
  return
 }
-if($LiveDispatch -or $OfflineDispatch){
+if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
- $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e dispatch true -e offline $OfflineDispatch.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
+ if($BoundDispatch){
+  $adb="$sdk\platform-tools\adb.exe"
+  $service='dev.androiduse/dev.androiduse.AgentService'
+  function Restore-TestAccessibility {
+   if((& $adb -s $Serial shell settings get secure enabled_accessibility_services).Trim() -ne $service){throw 'Enable only anautomat on the dedicated emulator'}
+   if(!(& $adb -s $Serial shell dumpsys accessibility | Select-String 'Bound services:.*anautomat')){
+    try{
+     & $adb -s $Serial shell settings delete secure enabled_accessibility_services | Out-Null
+     Start-Sleep -Milliseconds 500
+    }finally{
+     & $adb -s $Serial shell settings put secure enabled_accessibility_services $service
+     & $adb -s $Serial shell settings put secure accessibility_enabled 1
+    }
+   }
+  }
+  # Instrumentation restarts the target process, leaving the test service marked crashed.
+  $log=New-TemporaryFile
+  try{
+   $test=Start-Process -FilePath $adb -ArgumentList "-s $Serial shell am instrument -w -e dispatch true -e offline true -e bound true dev.androiduse.tests/dev.androiduse.UiTargetTests" -WindowStyle Hidden -PassThru -RedirectStandardOutput $log.FullName
+   Start-Sleep -Milliseconds 2100
+   Restore-TestAccessibility
+   if(!$test.WaitForExit(30000)){throw 'Dispatch timed out'}
+   $output=Get-Content -LiteralPath $log.FullName
+   if($test.ExitCode -ne 0){throw 'Instrumentation failed'}
+  }finally{
+   Remove-Item -LiteralPath $log.FullName
+   Restore-TestAccessibility
+  }
+ }else{
+  $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e dispatch true -e offline $OfflineDispatch.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
+ }
  $output
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Dispatch verified'){throw 'Dispatch failed'}
  return

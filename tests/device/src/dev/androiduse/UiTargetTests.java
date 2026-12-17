@@ -16,8 +16,8 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential,dispatch,offline;
- public void onCreate(Bundle state){super.onCreate(state);offline=state!=null&&"true".equals(state.getString("offline"));dispatch=state!=null&&"true".equals(state.getString("dispatch"));sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential,dispatch,offline,bound;
+ public void onCreate(Bundle state){super.onCreate(state);bound=state!=null&&"true".equals(state.getString("bound"));offline=state!=null&&"true".equals(state.getString("offline"));dispatch=state!=null&&"true".equals(state.getString("dispatch"));sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
   if(dispatch){result.putString("stream",dispatch(host));finish(status,result);return;}
@@ -73,11 +73,17 @@ public final class UiTargetTests extends Instrumentation {
   }
   DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
   if(!offline&&planner.api)throw new AssertionError("ChatGPT required");
-  UiAutomation automation=getUiAutomation();
+  UiAutomation automation=bound?getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES):getUiAutomation();
+  if(bound){
+   if(!offline)throw new AssertionError("Bound benchmark must be offline");
+   long until=SystemClock.uptimeMillis()+6000;
+   while(AgentService.instance==null&&SystemClock.uptimeMillis()<until)SystemClock.sleep(100);
+   if(AgentService.instance==null||AgentService.instance.running)throw new AssertionError("Need idle bound service");
+  }
   TimingService[] box={null};
   android.webkit.WebView[] web={null};
   runOnMainSync(()->{
-   box[0]=new TimingService(host,automation);box[0].allowSparse=true;
+   box[0]=new TimingService(host,automation);box[0].allowSparse=true;box[0].bound=bound;
    android.webkit.WebView browser=web[0]=new android.webkit.WebView(host);
    browser.getSettings().setAllowFileAccess(false);
    browser.getSettings().setAllowContentAccess(false);
@@ -186,6 +192,7 @@ public final class UiTargetTests extends Instrumentation {
     CountDownLatch done=new CountDownLatch(1);
     runOnMainSync(()->{service.started=planned;service.done=done;service.execute(action,service.generation);});
     if(!done.await(5,TimeUnit.SECONDS))throw new AssertionError("No observation "+trace);
+    trace+="device="+service.elapsed+" ";
    }
    throw new AssertionError("Dispatch incomplete "+trace);
   }finally{
@@ -854,10 +861,15 @@ public final class UiTargetTests extends Instrumentation {
   }
   @Override void logSource(String code){}
   @Override void log(String text){}
-  @Override public boolean clearCache(){return android.os.Build.VERSION.SDK_INT>=33&&automation.clearCache();}
-  @Override public AccessibilityNodeInfo getRootInActiveWindow(){return automation.getRootInActiveWindow();}
+  @Override public boolean clearCache(){return android.os.Build.VERSION.SDK_INT>=33&&(bound?AgentService.instance.clearCache():automation.clearCache());}
+  @Override public AccessibilityNodeInfo getRootInActiveWindow(){return bound?AgentService.instance.getRootInActiveWindow():automation.getRootInActiveWindow();}
   @Override void webTap(Rect bounds,Runnable success,java.util.function.Consumer<String> failure){
    if(!allowSparse)throw new AssertionError("Unexpected web touch");
+   if(bound){
+    AgentService actual=AgentService.instance;
+    if(actual==null||actual.running)throw new AssertionError("Bound service lost");
+    actual.webTap(bounds,success,failure);return;
+   }
    new Thread(()->{
     long t=SystemClock.uptimeMillis();
     for(int type:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
@@ -870,7 +882,7 @@ public final class UiTargetTests extends Instrumentation {
     handler.post(success);
    }).start();
   }
-  boolean allowSparse;
+  boolean allowSparse,bound;
   @Override void captureImage(JSONObject request,int id){
    if(!allowSparse)throw new AssertionError("Unexpected screenshot");
    submitObservation(request,id,"unavailable");
