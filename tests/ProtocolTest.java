@@ -226,6 +226,18 @@ public final class ProtocolTest {
   JSONArray jpeg=Observation.content(observation.put("jpeg",true));
   check(!jpeg.getJSONObject(0).getString("text").contains("jpeg")&&jpeg.getJSONObject(1).getString("image_url").equals("data:image/jpeg;base64,pixels"));
   observation.remove("jpeg");
+  JSONObject small=new JSONObject("{package:app.test,width:900,height:1600,preview_width:576,preview_height:1024,vision:'image',image:'pixels',nodes:[{bounds:'[0,0][900,1600]'}]}");
+  JSONObject projected=new JSONObject(Observation.content(small).getJSONObject(0).getString("text"));
+  check(projected.getInt("width")==576&&projected.getJSONArray("nodes").getJSONObject(0).getString("bounds").equals("[0,0][576,1024]"));
+  check(small.getJSONArray("nodes").getJSONObject(0).getString("bounds").equals("[0,0][900,1600]"));
+  JSONObject point=PlannerAction.decode(new JSONObject("{action:{type:'tap',reason:'Tap',x:288,y:512}}").toString(),small);
+  check(point.getString("expect_package").equals("app.test"));
+  check(point.getInt("x")==450&&point.getInt("y")==800);
+  JSONObject swipe=PlannerAction.decode(new JSONObject("{action:{type:'macro',reason:'Scroll',actions:[{type:'swipe',x:0,y:0,x2:575,y2:1023,expect_package:'app.test'}]}}").toString(),small).getJSONArray("actions").getJSONObject(0);
+  check(swipe.getInt("x2")==899&&swipe.getInt("y2")==1599);
+  reject(()->PlannerAction.decode(new JSONObject("{action:{type:'tap',reason:'Tap',x:576,y:512}}").toString(),small));
+  check("inspect_screen".equals(PlannerAction.decode(new JSONObject("{action:{type:'inspect_screen',reason:'Details'}}").toString(),small).getString("type")));
+  reject(()->PlannerAction.decode(new JSONObject("{action:{type:'run_code',reason:'Tap',code:'pass'}}").toString(),small));
   JSONObject ask=new JSONObject().put("type","ask_user").put("reason","Preference").put("text","Which day?");
   check(Protocol.validateAction(ask,100,100).getString("text").equals("Which day?"));
   for(Object invalid:new Object[]{JSONObject.NULL," ","x".repeat(501),23})reject(()->Protocol.validateAction(ask.put("text",invalid),100,100));

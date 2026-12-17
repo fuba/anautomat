@@ -42,9 +42,25 @@ final class PlannerAction {
    }
    action=new JSONObject().put("type","macro").put("reason",action.get("reason")).put("actions",steps);
   }
+  if(observation.has("preview_width")){
+   int pw=observation.getInt("preview_width"),ph=observation.getInt("preview_height");
+   int width=observation.getInt("width"),height=observation.getInt("height");
+   String tool=action.getString("type");
+   if(tool.equals("show_overlay")||tool.equals("run_code")||tool.equals("screen_loop"))
+    throw new IOException("Request inspect_screen for native coordinates first");
+   Protocol.validateAction(action,pw,ph);
+   if(tool.equals("macro")){
+    JSONArray ops=action.getJSONArray("actions");
+    for(int i=0;i<ops.length();i++)mapGesture(ops.getJSONObject(i),pw,ph,width,height);
+   }else{
+    mapGesture(action,pw,ph,width,height);
+    String pkg=observation.optString("package","");
+    if(MacroPlan.gestureDuration(action)>0&&!pkg.isEmpty()&&!pkg.equals("null"))action.put("expect_package",pkg);
+   }
+  }
   Protocol.validateAction(action,observation.getInt("width"),observation.getInt("height"));
   String type=action.getString("type");
-  if(type.equals("inspect_screen")&&!"nodes".equals(observation.optString("vision")))throw new IOException("Image already requested");
+  if(type.equals("inspect_screen")&&!observation.has("preview_width")&&!"nodes".equals(observation.optString("vision")))throw new IOException("Image already requested");
   if(type.equals("fill")||type.equals("tap_target")){
    String pkg=observation.optString("package","");
    if(pkg.isEmpty()||pkg.equals("null"))throw new IOException("Missing target app");
@@ -58,6 +74,15 @@ final class PlannerAction {
    }
   }
   return action;
+ }
+
+ private static void mapGesture(JSONObject op,int pw,int ph,int width,int height)throws Exception{
+  String type=op.getString("type");
+  if(!type.equals("tap")&&!type.equals("long_press")&&!type.equals("swipe"))return;
+  for(String suffix:type.equals("swipe")?new String[]{"","2"}:new String[]{""}){
+   op.put("x"+suffix,Math.min(width-1,(int)Math.floor((op.getDouble("x"+suffix)+0.5)*width/pw)));
+   op.put("y"+suffix,Math.min(height-1,(int)Math.floor((op.getDouble("y"+suffix)+0.5)*height/ph)));
+  }
  }
 
  // Only a new, exact, user-named result can replace a final model turn.

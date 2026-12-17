@@ -126,7 +126,7 @@ public class AgentService extends AccessibilityService {
    if(resume)resumeGoal();else message("status",I18n.text(this,"instruction_saved"));
   }catch(JSONException ignored){}
  }
- boolean wantImage;
+ volatile boolean wantImage;
  void ask(String text){
   pending=new Question(text);message("question",text);
   pauseGoal(I18n.text(this,"awaiting_answer"));
@@ -267,8 +267,10 @@ public class AgentService extends AccessibilityService {
    if(!running||id!=generation)return;
    raw=Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(),r.getColorSpace());
    bitmap=raw.copy(Bitmap.Config.ARGB_8888,false);
-   encodeFrame(bitmap,request,true);
-  }catch(Exception e){request.remove("image");}
+   encodeFrame(bitmap,request,true,!wantImage);
+  }catch(Exception e){
+   request.remove("image");request.remove("preview_width");request.remove("preview_height");request.remove("jpeg");
+  }
   finally{r.getHardwareBuffer().close();if(raw!=null)raw.recycle();if(bitmap!=null)bitmap.recycle();}
   handler.post(()->submitObservation(request,id,request.has("image")?"image":"unavailable"));
  }
@@ -289,11 +291,25 @@ public class AgentService extends AccessibilityService {
   }
   return changes*4>samples;
  }
- static void encodeFrame(Bitmap bitmap,JSONObject request,boolean adaptive)throws Exception{
+ static void encodeFrame(Bitmap bitmap,JSONObject request,boolean adaptive,boolean preview)throws Exception{
+  request.remove("preview_width");request.remove("preview_height");
   boolean jpeg=adaptive&&textured(bitmap);
+  int w=bitmap.getWidth(),h=bitmap.getHeight();
+  Bitmap source=bitmap;
+  try{
+   if(jpeg&&preview&&Math.max(w,h)>1024){
+    double scale=1024.0/Math.max(w,h);
+    int pw=Math.max(1,(int)Math.round(w*scale)),ph=Math.max(1,(int)Math.round(h*scale));
+    source=Bitmap.createScaledBitmap(bitmap,pw,ph,true);
+    request.put("preview_width",pw).put("preview_height",ph);
+   }
+   compressFrame(source,request,jpeg);
+   request.put("width",w).put("height",h);
+  }finally{if(source!=bitmap)source.recycle();}
+ }
+ private static void compressFrame(Bitmap bitmap,JSONObject request,boolean jpeg)throws Exception{
   ByteArrayOutputStream bytes=new ByteArrayOutputStream(128*1024);
   if(!bitmap.compress(jpeg?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,jpeg?90:100,bytes))throw new IOException();
-  request.put("width",bitmap.getWidth()).put("height",bitmap.getHeight());
   if(jpeg)request.put("jpeg",true);else request.remove("jpeg");
   request.put("image",Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP));
  }

@@ -27,6 +27,20 @@ final class Observation {
    if(key.equals("image")||key.equals("jpeg")||data.has(key))continue;
    data.put(key,key.equals("nodes")?compactNodes(observation.getJSONArray(key)):observation.get(key));
   }
+  if(observation.has("preview_width")){
+   int w=observation.getInt("width"),h=observation.getInt("height");
+   int pw=observation.getInt("preview_width"),ph=observation.getInt("preview_height");
+   data.put("width",pw).put("height",ph);
+   JSONArray nodes=data.optJSONArray("nodes");
+   for(int i=0;nodes!=null&&i<nodes.length();i++){
+    JSONObject node=nodes.getJSONObject(i);
+    java.util.regex.Matcher m=BOUNDS.matcher(node.optString("bounds"));
+    if(!m.matches()){node.remove("bounds");continue;}
+    int[] edges=new int[4];
+    for(int j=0;j<4;j++)edges[j]=(int)Math.round(Integer.parseInt(m.group(j+1))*(j%2==0?(double)pw/w:(double)ph/h));
+    node.put("bounds","["+edges[0]+","+edges[1]+"]["+edges[2]+","+edges[3]+"]");
+   }
+  }
   JSONArray content=new JSONArray().put(new JSONObject().put("type","input_text").put("text",data.toString()));
   if(observation.has("image"))content.put(new JSONObject().put("type","input_image").put("image_url",(observation.optBoolean("jpeg")?"data:image/jpeg;base64,":"data:image/png;base64,")+observation.getString("image")));
   return content;
@@ -44,5 +58,6 @@ final class Observation {
   }
   return result;
  }
+ private static final java.util.regex.Pattern BOUNDS=java.util.regex.Pattern.compile("\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
  private Observation(){}
 }

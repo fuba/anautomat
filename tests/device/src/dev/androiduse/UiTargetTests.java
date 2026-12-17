@@ -118,7 +118,7 @@ public final class UiTargetTests extends Instrumentation {
     long captured=SystemClock.uptimeMillis();
     JSONObject obs=new JSONObject().put("package",host.getPackageName()).put("vision","image").put("step",0)
        .put("history",new JSONArray()).put("nodes",new JSONArray()).put("goal","Tap the center of the "+new String[]{"Logs","Queue","Report","Builds"}[target]+" button once in this read-only dashboard. Return a pixel tap.");
-    AgentService.encodeFrame(frame,obs,adaptive);
+    AgentService.encodeFrame(frame,obs,true,adaptive);
     long encoded=SystemClock.uptimeMillis();
     JSONObject action=planner.next(obs,(k,v)->{});
     long planned=SystemClock.uptimeMillis();
@@ -134,7 +134,7 @@ public final class UiTargetTests extends Instrumentation {
     try{sendPointerSync(up);}finally{up.recycle();}
     waitForIdleSync();
     if(!clicked[0])throw new AssertionError("Missing touch");
-    log+=(adaptive?"JPEG":"PNG")+" base64="+obs.getString("image").length()+" capture="+(captured-start)+" encode="+(encoded-captured)+" plan="+(planned-encoded)+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
+    log+=(adaptive?"Preview":"Native")+" base64="+obs.getString("image").length()+" capture="+(captured-start)+" encode="+(encoded-captured)+" plan="+(planned-encoded)+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
    }
    return log+"Live pixels verified\n";
   }finally{planner.cancel();}
