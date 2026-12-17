@@ -15,6 +15,24 @@ final class Observation {
   }
   return labels<3;
  }
+ // The planner cannot inspect a page after the next navigation tap has replaced it.
+ static JSONArray pageLabels(JSONArray nodes)throws JSONException{
+  if(nodes.length()==0||nodes.length()>=350)return null;
+  JSONArray labels=new JSONArray();
+  int size=0;
+  for(int i=0;i<nodes.length();i++){
+   JSONObject node=nodes.getJSONObject(i);
+   if(node.optBoolean("password")||node.optBoolean("visual"))return null;
+   if(node.optBoolean("editable"))continue;
+   String text=node.optString("text","");
+   if(text.isEmpty())text=node.optString("description","");
+   if(text.trim().isEmpty())continue;
+   size+=text.length();
+   if(size>6000||labels.length()>=100)return null;
+   labels.put(text);
+  }
+  return labels.length()<2?null:labels;
+ }
  static JSONArray content(JSONObject observation)throws Exception{
   // Keep the common request prefix stable. Only the model sees the sparse form,
   // so Starlark programs can still read every original field by name.

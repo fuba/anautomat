@@ -136,6 +136,11 @@ public final class ProtocolTest {
    reject(()->Protocol.validateAction(open.put("package","evil"),900,1600));
   }
   reject(()->Protocol.validateAction(new JSONObject("{type:'open_screen',reason:'View',screen:'android.intent.action.VIEW'}"),900,1600));
+  JSONArray intermediate=new JSONArray("[{text:'Ready'},{description:'Next'},{editable:true,text:'private'}]");
+  check(Observation.pageLabels(intermediate).toString().equals("[\"Ready\",\"Next\"]"));
+  check(Observation.pageLabels(new JSONArray("[{text:'Only'}]"))==null);
+  check(Observation.pageLabels(intermediate.put(new JSONObject().put("password",true)))==null);
+  check(Observation.pageLabels(new JSONArray("[{text:'One'},{text:'Two'},{visual:true}]"))==null);
   JSONObject pages=new JSONObject("{type:'read_screens',reason:'Read',screens:['display','sound','date_time']}");
   check(Protocol.validateAction(pages,900,1600)==pages);
   for(String list:new String[]{"[]","['display']","['sound','sound']","['sound','unknown']","['display',null]","['display','sound','wifi','bluetooth','storage','date_time','apps']"})
@@ -294,6 +299,11 @@ public final class ProtocolTest {
   TickerState gestureTicker=new TickerState();gestureTicker.update("Old message",0,true);gestureTicker.update("New message",1,true);gestureTicker.dismiss("Old message");check(gestureTicker.visible(1));gestureTicker.update("New message appended",2,true);gestureTicker.dismiss("New message");check(!gestureTicker.visible(2));
   check(Protocol.responseFailure(new JSONObject("{type:'error',code:'usage_limit_reached'}")).getMessage().contains("usage_limit_reached"));
   check(!Protocol.responseFailure(new JSONObject("{type:'error',code:'private_content'}")).getMessage().contains("private_content"));
+  check(!Protocol.responseFailure(new JSONObject("{type:'error',error:{type:'invalid_request_error'}}")).retryable);
+  check(!Protocol.responseFailure(new JSONObject("{type:'response.failed',response:{error:{message:'You hit the usage limit'}}}")).retryable);
+  check(Protocol.responseFailure(new JSONObject("{type:'error',message:'Rate limit reached'}")).retryable);
+  Protocol.ResponseFailure cap=Protocol.responseFailure(new JSONObject("{type:'response.failed',response:{error:{type:'invalid_request_error',message:'Subscription limit reached. Private text. Wait for reset.'}}}"));
+  check(!cap.retryable&&cap.getMessage().endsWith("(usage_limit_reached)")&&!cap.getMessage().contains("Private"));
   InferenceRetry retry=new InferenceRetry();Exception transientFailure=new Protocol.ResponseFailure("ChatGPT response failed",true);
   long firstDelay=retry.nextDelay(transientFailure),secondDelay=retry.nextDelay(transientFailure);check(firstDelay>=2000&&firstDelay<=2500);check(secondDelay>=4000&&secondDelay<=4500);check(retry.nextDelay(transientFailure)==-1);retry.reset();check(retry.attempts()==0&&retry.nextDelay(transientFailure)>=2000);
   check(!InferenceRetry.retryable(new OpenAiHttp.Failure(401)));check(!InferenceRetry.retryable(new OpenAiHttp.Failure(403)));check(!InferenceRetry.retryable(new OpenAiHttp.Failure(400)));check(!InferenceRetry.retryable(new OpenAiHttp.Failure(429,"insufficient_quota",0)));check(InferenceRetry.retryable(new OpenAiHttp.Failure(503)));check(InferenceRetry.retryable(new java.net.SocketTimeoutException()));check(!InferenceRetry.retryable(new javax.net.ssl.SSLException("certificate")));check(!InferenceRetry.retryable(new IOException("Invalid response")));

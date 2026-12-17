@@ -14,4 +14,4 @@ Use only the rendered UI. Record PASS or FAIL and the elapsed milliseconds shown
 
 On the dedicated AndroidUse_Test emulator use `./scripts/test-device.ps1 -LiveDispatch` after installing the debug APK. This consumes ChatGPT usage. The test loads the same HTML in an isolated test view with network and file access disabled. The harness shares the test accessibility tree and action history. It limits taps and field edits to the test controls. Instrumentation injects touches because the test service is not bound as the system accessibility service.
 
-`-OfflineDispatch` uses predefined actions and answers to check the Android input path without a model. Its time is not an agent benchmark. The test HTML and WebView harness are not included in the shipped application.
+`-OfflineDispatch` uses predefined actions and answers to check the Android input path without a model. Its time is not an agent benchmark. The offline plan navigates through Orders and Rates in one batch, checks both pages are represented in model history, then fills the worksheet and checks the result. The test HTML and WebView harness are not included in the shipped application.

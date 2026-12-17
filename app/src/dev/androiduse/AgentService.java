@@ -41,21 +41,8 @@ public class AgentService extends AccessibilityService {
  private boolean readPage(JSONObject request,int id,boolean password)throws Exception{
   JSONArray nodes=request.getJSONArray("nodes");
   boolean safe=!password&&expectedApp.equals(request.optString("package"))&&!Observation.needsImage(nodes,false);
-  JSONArray labels=new JSONArray();
-  if(safe){
-   int size=0;
-   for(int i=0;i<nodes.length();i++){
-    JSONObject node=nodes.getJSONObject(i);
-    if(node.optBoolean("editable"))continue;
-    String text=node.optString("text","");
-    if(text.isEmpty())text=node.optString("description","");
-    if(text.trim().isEmpty())continue;
-    size+=text.length();
-    if(size>6000||labels.length()>=100){safe=false;break;}
-    labels.put(text);
-   }
-  }
-  if(!safe||labels.length()<2||labels.toString().equals(previousLabels)){
+  JSONArray labels=safe?Observation.pageLabels(nodes):null;
+  if(labels==null||labels.toString().equals(previousLabels)){
    remember(failure("read_screens","interrupted","Cannot reliably read "+pages.getString(pageIndex)));
    finishReading();return false;
   }
@@ -410,7 +397,7 @@ public class AgentService extends AccessibilityService {
  void execute(JSONObject a,int id){
   if(!running||id!=generation)return;
   String type=a.optString("type");
-  if((!MacroPlan.TYPES.contains(type)&&!type.equals("macro")&&!type.equals("open_screen"))||type.equals("wait")){executeNow(a,id);return;}
+  if((!MacroPlan.TYPES.contains(type)&&!type.equals("macro")&&!type.equals("open_screen")&&!type.equals("read_screens"))||type.equals("wait")){executeNow(a,id);return;}
   beforeInput(a,id,()->executeNow(a,id));
  }
  void beforeInput(JSONObject action,int id,Runnable task){
@@ -619,7 +606,10 @@ public class AgentService extends AccessibilityService {
   if(!running||id!=generation)return;macroTrace=trace;archive().artifact(trace+".macro.json","application/json",plan.actions.toString());MacroExecution[] current=new MacroExecution[1];
   MacroExecution run=new MacroExecution(plan,new MacroExecution.Driver(){
    public String condition(JSONArray cases)throws Exception{return UiTarget.condition(getRootInActiveWindow(),cases);}
-   public boolean visible(String target)throws Exception{return UiTarget.lookup(getRootInActiveWindow(),target,false)!=null;}
+   public boolean visible(String target)throws Exception{
+    if(current[0]!=null&&!current[0].inFlight&&current[0].completed>0&&Build.VERSION.SDK_INT>=33)clearCache();
+    return UiTarget.lookup(getRootInActiveWindow(),target,false)!=null;
+   }
    public String packageName(){AccessibilityNodeInfo root=getRootInActiveWindow();return root==null?"":String.valueOf(root.getPackageName());}
    public boolean containsText(String text){return visibleText(getRootInActiveWindow(),text,0,new int[1]);}
    public void perform(JSONObject action,Runnable success,java.util.function.Consumer<String> failure){
@@ -640,6 +630,18 @@ public class AgentService extends AccessibilityService {
       try{
        if(visible(following.getString("target"))){failure.accept("Next navigation target already visible");return;}
       }catch(Exception e){failure.accept("Cannot verify navigation path");return;}
+     }
+     if(action.optBoolean("await_new")){
+      try{
+       AccessibilityNodeInfo page=getRootInActiveWindow();
+       if(page==null||!action.getString("expect_package").contentEquals(page.getPackageName()))
+        throw new IOException("Navigation app changed");
+       JSONArray nodes=new JSONArray();tree(page,nodes,0);
+       JSONArray labels=Observation.pageLabels(nodes);
+       if(labels==null){failure.accept("Intermediate page requires inspection");return;}
+       remember(new JSONObject().put("type","tool_result").put("tool","navigate")
+          .put("status","observed").put("before",action.getString("target")).put("labels",labels));
+      }catch(Exception e){failure.accept("Cannot read intermediate page");return;}
      }
      if(current[0].completed+1==plan.count)pendingObservation=new PendingObservation(action,id);
      performPrimitive(action,id,()->{

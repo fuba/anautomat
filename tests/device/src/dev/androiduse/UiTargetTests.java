@@ -130,6 +130,12 @@ public final class UiTargetTests extends Instrumentation {
     JSONObject action;
     if(offline){
      JSONObject op=new JSONObject().put("type","tap_target").put("target",button).put("reason","Fixture");
+     if(button.equals("Start"))op=new JSONObject("{type:'navigate',reason:'Collect reports',path:['Start','Rates','Worksheet']}");
+     if(button.equals("Check")){
+      String history=service.history.toString();
+      if(!history.contains("R-503")||!history.contains("East")||!history.contains("West"))
+       throw new AssertionError("Missing intermediate evidence "+trace);
+     }
      if(button.equals("Check"))op=new JSONObject("{type:'form',reason:'Fixture',fields:[{target:'id:Order-ID',text:'R-503'},{target:'id:Carrier',text:'West'},{target:'id:Total',text:'47'}],tap:'Check'}");
      action=PlannerAction.decode(new JSONObject().put("action",op).toString(),obs);
     }else{
@@ -165,9 +171,13 @@ public final class UiTargetTests extends Instrumentation {
      waitForIdleSync();SystemClock.sleep(400);continue;
     }
     JSONArray ops="macro".equals(action.optString("type"))?action.getJSONArray("actions"):new JSONArray().put(action);
+    java.util.List<String> route=Arrays.asList("Start","Rates","Worksheet");
     for(int j=0;j<ops.length();j++){
      JSONObject op=ops.getJSONObject(j);
      if(!host.getPackageName().equals(op.optString("expect_package")))throw new AssertionError("Wrong package "+trace);
+     int position=route.indexOf(button);
+     if(position>=0&&position+j<route.size()&&"tap_target".equals(op.optString("type"))
+         &&route.get(position+j).equals(op.optString("target"))&&(j==0||op.optBoolean("await_new")))continue;
      String target=op.optString("target");
      if("tap_target".equals(op.optString("type"))&&button.equals(target)&&j==ops.length()-1)continue;
      if("Check".equals(button)&&"fill".equals(op.optString("type"))&&Arrays.asList("Order ID","Carrier","Total","id:Order-ID","id:Carrier","id:Total").contains(target)&&op.getString("text").length()<32)continue;
@@ -844,6 +854,7 @@ public final class UiTargetTests extends Instrumentation {
   }
   @Override void logSource(String code){}
   @Override void log(String text){}
+  @Override public boolean clearCache(){return android.os.Build.VERSION.SDK_INT>=33&&automation.clearCache();}
   @Override public AccessibilityNodeInfo getRootInActiveWindow(){return automation.getRootInActiveWindow();}
   @Override void webTap(Rect bounds,Runnable success,java.util.function.Consumer<String> failure){
    if(!allowSparse)throw new AssertionError("Unexpected web touch");

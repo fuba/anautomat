@@ -41,8 +41,25 @@ public final class Protocol {
  public static boolean hasPlanScope(JSONObject token){List<String> scopes=Arrays.asList(token.optString("scope").split("\\s+"));return scopes.contains("chatgpt.tokens.use.direct")&&scopes.contains("resource.invoke");}
  static final class ResponseFailure extends IOException {final boolean retryable;ResponseFailure(String message,boolean retryable){super(message);this.retryable=retryable;}}
  static String streamLine(BufferedReader reader)throws IOException{try{return reader.readLine();}catch(IOException e){if(e instanceof javax.net.ssl.SSLException)throw e;throw new ResponseFailure("ChatGPT response interrupted",true);}}
- static ResponseFailure responseFailure(JSONObject event){JSONObject response=event.optJSONObject("response"),error=response==null?event.optJSONObject("error"):response.optJSONObject("error");String code=error==null?event.optString("code"):error.optString("code");String category=InferenceRetry.permanent(code)||Arrays.asList("rate_limit_exceeded","server_error","overloaded").contains(code)?" ("+code+")":"";
- return new ResponseFailure("ChatGPT response failed"+category,!event.optString("type").equals("response.incomplete")&&!InferenceRetry.permanent(code));}
+ static ResponseFailure responseFailure(JSONObject event){
+  JSONObject response=event.optJSONObject("response");
+  JSONObject error=response==null?null:response.optJSONObject("error");
+  if(error==null)error=event.optJSONObject("error");
+  if(error==null)error=event;
+  String code=error.optString("code",""),type=error.optString("type","");
+  String message=error.optString("message","").toLowerCase(java.util.Locale.ROOT);
+  if(!InferenceRetry.permanent(code)){
+   if(message.contains("usage limit")||message.contains("usage cap")||
+      message.contains("subscription")&&message.contains("limit")&&message.contains("reset"))code="usage_limit_reached";
+   else if(message.contains("quota"))code="insufficient_quota";
+   else if(message.contains("rate limit"))code="rate_limit_exceeded";
+   else if(message.contains("sign in")||message.contains("expired token"))code="authentication_error";
+   else if(InferenceRetry.permanent(type))code=type;
+   else if(type.equals("server_error")||message.contains("server error"))code="server_error";
+  }
+  String category=InferenceRetry.permanent(code)||Arrays.asList("rate_limit_exceeded","server_error","overloaded").contains(code)?" ("+code+")":"";
+  return new ResponseFailure("ChatGPT response failed"+category,!event.optString("type").equals("response.incomplete")&&!InferenceRetry.permanent(code));
+ }
  public static String readResponse(Reader input)throws Exception{return readResponse(input,u->{});}
  public static String readResponse(Reader input,java.util.function.Consumer<JSONObject> usage)throws Exception{return readResponse(input,usage,(kind,text)->{});}
  public static String readResponse(Reader input,java.util.function.Consumer<JSONObject> usage,java.util.function.BiConsumer<String,String> progress)throws Exception{
