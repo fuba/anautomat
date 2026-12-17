@@ -22,6 +22,11 @@ final class PlannerAction {
 
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
   Object finish=action.remove("finish_when");
+  if("screen_loop".equals(action.optString("type"))&&action.optInt("steps")>16){
+   String count=String.valueOf(action.optInt("steps"));
+   if(!java.util.regex.Pattern.compile("(?<![0-9])"+count+"(?![0-9])").matcher(observation.optString("goal")).find())
+    throw new IOException("More than 16 taps require an explicit count in the goal");
+  }
   if("form".equals(action.optString("type")))action=form(action,observation);
   if("react".equals(action.optString("type"))){
    String pkg=observation.optString("package","");
@@ -160,7 +165,7 @@ final class PlannerAction {
   if(code){
    variants.put(action("read_code").put("run",field("string")).put("step",field("integer")));
    other.add("list_macros");
-   variants.put(action("screen_loop").put("code",field("string")).put("input",nullable("string")).put("steps",field("integer").put("minimum",2).put("maximum",16)));
+   variants.put(action("screen_loop").put("code",field("string")).put("input",nullable("string")).put("steps",field("integer").put("minimum",2).put("maximum",Protocol.MAX_LOOP)));
    variants.put(action("run_code").put("code",field("string")).put("input",nullable("string")));
    variants.put(action("read_macro").put("name",field("string")));
    variants.put(action("save_macro").put("name",field("string")).put("code",field("string")));

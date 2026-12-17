@@ -16,8 +16,8 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse;
- public void onCreate(Bundle state){super.onCreate(state);reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput;
+ public void onCreate(Bundle state){super.onCreate(state);throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
   if(pixels){result.putString("stream",livePixels(host));finish(status,result);return;}
@@ -167,7 +167,7 @@ public final class UiTargetTests extends Instrumentation {
   try{
    JSONObject obs=new JSONObject().put("package",host.getPackageName()).put("width",1080).put("height",2400)
       .put("vision","nodes").put("goal","For each new build, tap the button whose label exactly matches the entire build ID after Latest build: . These open read-only reports. Tap once on each screen.");
-   if(loop)return loopChoice(host,automation,planner,service,panel[0],label[0],obs);
+   if(loop||throughput)return loopChoice(host,automation,planner,service,panel[0],label[0],obs);
    obs.put("goal",obs.getString("goal")+" Use tap_target once per model turn.");
    for(int i=0;i<samples.length;i++){
     String[] ids=new String[4];
@@ -208,7 +208,8 @@ public final class UiTargetTests extends Instrumentation {
   }
  }
  String loopChoice(Activity host,UiAutomation automation,DirectPlanner planner,TimingService service,LinearLayout panel,TextView label,JSONObject obs)throws Exception{
-  long[] times=new long[5];
+  int count=throughput?150:5;
+  long[] times=new long[count];
   class Sequence {
    String expected;int index;long shown;boolean wrong;
    void update(){
@@ -218,9 +219,9 @@ public final class UiTargetTests extends Instrumentation {
      Button b=(Button)panel.getChildAt(j+1);
      b.setText(ids[j]);
      b.setOnClickListener(v->{
-      if(index>=5||!expected.contentEquals(b.getText())){wrong=true;return;}
+      if(index>=count||!expected.contentEquals(b.getText())){wrong=true;return;}
       times[index++]=SystemClock.uptimeMillis()-shown;
-      if(index<5)update();else label.setText("PASS");
+      if(index<count)update();else label.setText("PASS");
      });
     }
     expected=ids[ThreadLocalRandom.current().nextInt(4)];
@@ -238,14 +239,29 @@ public final class UiTargetTests extends Instrumentation {
    if(root==null||!host.getPackageName().contentEquals(root.getPackageName()))throw new AssertionError("Missing test screen");
    UiTarget.find(root,"Latest build: "+seq.expected,false);
    JSONArray nodes=new JSONArray();service.tree(root,nodes,0);
-   obs.put("step",0).put("nodes",nodes).put("history",new JSONArray()).put("goal",obs.getString("goal")+" There are five screens. Each tap reveals a new ID. Use screen_loop for all five steps.");
+   obs.put("step",0).put("nodes",nodes).put("history",new JSONArray()).put("goal",obs.getString("goal")+" There are "+count+" screens. Each tap reveals a new ID. "+(throughput?"Use the fastest available method. After the last tap verify PASS.":"Use screen_loop for all five steps."));
    service.lastObservation=new JSONObject(obs.toString());
    JSONObject a=planner.next(obs,(k,v)->{});
    long planned=SystemClock.uptimeMillis();
-   if(!"screen_loop".equals(a.optString("type"))||a.optInt("steps")!=5)throw new AssertionError("Unexpected loop strategy "+a.optString("type"));
+   if(!"screen_loop".equals(a.optString("type"))||a.optInt("steps")!=count)throw new AssertionError("Unexpected loop strategy "+a.optString("type"));
    CountDownLatch done=new CountDownLatch(1);
    runOnMainSync(()->{service.done=done;service.started=start;seq.shown=start;service.execute(a,service.generation);});
-   if(!done.await(25,TimeUnit.SECONDS)||seq.index!=5||seq.wrong||!service.pass)throw new AssertionError("Loop failed after "+seq.index+" taps");
+   if(!done.await(throughput?120:25,TimeUnit.SECONDS)||seq.index!=count||seq.wrong||!service.pass){
+    JSONObject last=service.history.optJSONObject(service.history.length()-1);
+    throw new AssertionError("Loop failed after "+seq.index+" taps "+(last==null?"":last.optString("error")));
+   }
+   JSONObject summary=service.history.getJSONObject(service.history.length()-1);
+   if(!"screen_loop".equals(summary.getString("tool"))||summary.getInt("completed")!=count||summary.getBoolean("in_flight"))
+    throw new AssertionError("Incorrect screen loop summary");
+   if(throughput){
+    long observed=SystemClock.uptimeMillis();
+    obs.put("nodes",service.captured).put("step",count).put("history",new JSONArray(service.history.toString()));
+    if(!noMoreWork(planner,obs))throw new AssertionError("Unverified result");
+    long end=SystemClock.uptimeMillis();
+    long first=times[0];
+    Arrays.sort(times,1,count);
+    return "Live choice verified count="+count+" plan="+(planned-start)+" first="+first+" p50="+times[count/2]+" p95="+times[count*95/100]+" verify="+(end-observed)+" total="+(end-start)+" ms rate="+(60000.0*count/(end-start))+" per minute\n";
+   }
    return "Live choice verified loop plan="+(planned-start)+" times="+Arrays.toString(times)+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
   }finally{automation.setOnAccessibilityEventListener(null);}
  }
@@ -412,11 +428,37 @@ public final class UiTargetTests extends Instrumentation {
      if(!"rejected".equals(error.optString("status"))||!error.optString("error").contains("one new exact"))throw new AssertionError("Unsafe loop not rejected");
     }
    }
+   if(!live&&!liveReact&&AutomationSettings.codeEnabled(host)){
+    waitForIdleSync();
+    JSONArray beforePause=new JSONArray();service.tree(automation.getRootInActiveWindow(),beforePause,0);
+    service.lastObservation=new JSONObject(observation.toString()).put("nodes",beforePause).put("vision","nodes");
+    CountDownLatch paused=new CountDownLatch(1),unexpected=new CountDownLatch(1);
+    JSONObject interrupt=new JSONObject().put("type","screen_loop").put("reason","Pause test").put("steps",150)
+       .put("code","def main():\n    ui.tap('Verify', delay_ms=600)").put("input",JSONObject.NULL);
+    runOnMainSync(()->{
+     service.history=new JSONArray();service.done=unexpected;
+     service.execute(interrupt,service.generation);
+     service.handler.post(new Runnable(){public void run(){
+      if(!service.running)return;
+      if(service.macro==null||service.macro.completed==0){service.handler.postDelayed(this,10);return;}
+      service.pauseGoal("Pause inside loop");paused.countDown();
+     }});
+    });
+    if(!paused.await(10,TimeUnit.SECONDS)){
+     JSONObject last=service.history.getJSONObject(service.history.length()-1);
+     throw new AssertionError("Not paused: "+last.optString("status")+" "+last.optString("error"));
+    }
+    if(unexpected.await(850,TimeUnit.MILLISECONDS))throw new AssertionError("Paused loop replayed");
+    JSONObject summary=service.history.getJSONObject(service.history.length()-2);
+    if(!"screen_loop".equals(summary.optString("tool"))||summary.optInt("completed")!=1||summary.optInt("total")!=150
+        ||!"interrupted".equals(summary.optString("status"))||summary.optBoolean("in_flight"))throw new AssertionError("Missing interruption progress");
+    runOnMainSync(()->{service.running=true;service.paused=false;service.generation++;});
+   }
    CountDownLatch cancelled=new CountDownLatch(1);
    JSONObject wait=new JSONObject().put("type","wait").put("reason","Wait");
    runOnMainSync(()->{
     service.done=cancelled;
-    service.execute(wait,1);
+    service.execute(wait,service.generation);
     service.pauseGoal("Pause during settle");
     service.running=true;service.generation++;
    });

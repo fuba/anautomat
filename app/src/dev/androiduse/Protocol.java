@@ -83,6 +83,7 @@ public final class Protocol {
    return text.toString();
   }
  }
+ static final int MAX_LOOP=180;
  static final java.util.List<String> SCREENS=java.util.Collections.unmodifiableList(Arrays.asList(
    "display","sound","wifi","bluetooth","storage","date_time","language","battery_saver","apps","notifications","device_info","location","alarms","timers"));
  public static JSONObject validateAction(JSONObject action,int width,int height)throws Exception{
@@ -106,8 +107,8 @@ public final class Protocol {
   }
   if(tool.equals("screen_loop")){
    Object count=action.get("steps");
-   if(!(count instanceof Integer)||((Integer)count)<2||((Integer)count)>16||action.length()!=5)
-    throw new IOException("Screen loop requires 2 to 16 steps");
+   if(!(count instanceof Integer)||((Integer)count)<2||((Integer)count)>MAX_LOOP||action.length()!=5)
+    throw new IOException("Screen loop requires 2 to "+MAX_LOOP+" steps");
   }
   if(tool.equals("run_code")||tool.equals("screen_loop")){if(!(action.get("reason") instanceof String)||!(action.get("code") instanceof String)||action.getString("code").isEmpty()||action.getString("code").length()>SandboxEngine.MAX_CODE)throw new IOException("Invalid sandbox code");if(action.has("input")&&!action.isNull("input")&&(!(action.get("input") instanceof String)||action.getString("input").length()>SandboxEngine.MAX_INPUT))throw new IOException("Invalid sandbox input");return action;}
   if(tool.equals("macro")){if(!(action.get("reason") instanceof String))throw new IOException("Invalid macro reason");action.put("actions",new MacroPlan(action.getJSONArray("actions"),width,height).actions);return action;}

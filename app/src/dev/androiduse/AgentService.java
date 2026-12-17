@@ -25,10 +25,21 @@ public class AgentService extends AccessibilityService {
  private String finishMarker,finishPackage;
  long lastScreenshot;
  private JSONObject loop;
- private int remaining;
+ private int remaining,loopCompleted;
  private final java.util.Set<String> tapped=new java.util.HashSet<>();
  private String loopApp,loopNodes;
- private void endLoop(){loop=null;remaining=0;tapped.clear();loopApp=null;loopNodes=null;}
+ private void endLoop(){
+  if(loop!=null){
+   try{
+    int total=loop.getInt("steps");
+    int confirmed=loopCompleted+(macro==null?0:macro.completed);
+    remember(new JSONObject().put("type","tool_result").put("tool","screen_loop")
+        .put("status",confirmed==total?"completed":"interrupted").put("completed",confirmed)
+        .put("total",total).put("in_flight",macro!=null&&macro.inFlight));
+   }catch(JSONException ignored){}
+  }
+  loop=null;remaining=0;loopCompleted=0;tapped.clear();loopApp=null;loopNodes=null;
+ }
  private boolean canLoop(JSONObject frame)throws Exception{
   JSONArray nodes=frame.getJSONArray("nodes");
   if(!"nodes".equals(frame.optString("vision"))||!loopApp.equals(frame.optString("package"))||loopApp.isEmpty()
@@ -493,7 +504,7 @@ public class AgentService extends AccessibilityService {
     JSONObject record=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","completed")
         .put("result",result.get("result")).put("logs",result.getString("logs")).put("macro_actions",actions.length());
     sandboxState=new JSONObject(state.toString());
-    remember(record);
+    if(loop==null||remaining==0)remember(record);
     log(I18n.text(this,"sandbox_result")+result.get("result"));
     if(!result.getString("logs").isEmpty())log(result.getString("logs").trim());
     archive().artifact(trace+".result.json","application/json",result.toString(2));
@@ -581,7 +592,8 @@ public class AgentService extends AccessibilityService {
   },SystemClock::uptimeMillis,result->{
    if(macro!=current[0]||!running||generation!=id)return;macro=null;macroTrace="";archive().artifact(trace+".execution.json","application/json",result.toString());if(floating!=null)floating.reveal();
    if(result.optString("status").equals("completed")){
-    remember(result);
+    if(loop!=null)loopCompleted+=result.optInt("completed");
+    else remember(result);
     log(I18n.text(this,"macro_completed",plan.count));
     pendingObservation.settle.limit(SystemClock.uptimeMillis()+300);
     pendingObservation.schedule();
