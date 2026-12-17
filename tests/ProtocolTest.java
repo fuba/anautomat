@@ -97,6 +97,28 @@ public final class ProtocolTest {
   check(first.getBoolean("editable")&&first.getString("text").equals("Sample")&&first.has("bounds"));
   check(!first.has("hint")&&!first.has("clickable")&&node.has("hint")&&node.has("clickable"));
   check(wire.getJSONArray("nodes").getJSONObject(1).getBoolean("password"));
+  JSONArray dense=new JSONArray();
+  for(int i=0;i<120;i++){
+   JSONObject item=new JSONObject().put("bounds","[0,"+i+"][720,"+(i+1)+"]");
+   if(i%4==0)item.put("password",true);
+   else item.put("text","Item "+i).put("id","app.test:id/row").put(i%2==0?"editable":"clickable",true);
+   dense.put(item);
+  }
+  JSONObject source=new JSONObject().put("nodes",dense);
+  String packed=Observation.content(source).getJSONObject(0).getString("text");
+  JSONObject table=new JSONObject(packed);
+  check(!table.has("nodes")&&dense.length()==table.getJSONArray("node_rows").length());
+  check(packed.length()<source.toString().length()*0.8);
+  System.out.println("Tree characters "+source.toString().length()+" -> "+packed.length());
+  for(int i=0;i<dense.length();i++){
+   JSONArray row=table.getJSONArray("node_rows").getJSONArray(i);
+   JSONArray keys=table.getJSONArray("node_layouts").getJSONArray(row.getInt(0));
+   JSONObject original=dense.getJSONObject(i);
+   check(keys.length()==original.length()&&row.length()==keys.length()+1);
+   for(int j=0;j<keys.length();j++)check(original.get(keys.getString(j)).equals(row.get(j+1)));
+  }
+  dense.getJSONObject(0).put("future_field","preserve");
+  check(new JSONObject(Observation.content(source).getJSONObject(0).getString("text")).has("nodes"));
   for(boolean code:new boolean[]{false,true})for(boolean vision:new boolean[]{false,true}){
    JSONObject schema=PlannerAction.schema(code,vision);
    JSONArray variants=schema.getJSONObject("properties").getJSONObject("action").getJSONArray("anyOf");

@@ -59,9 +59,39 @@ final class Observation {
     node.put("bounds","["+edges[0]+","+edges[1]+"]["+edges[2]+","+edges[3]+"]");
    }
   }
+  packRows(data);
   JSONArray content=new JSONArray().put(new JSONObject().put("type","input_text").put("text",data.toString()));
   if(observation.has("image"))content.put(new JSONObject().put("type","input_image").put("image_url",(observation.optBoolean("jpeg")?"data:image/jpeg;base64,":"data:image/png;base64,")+observation.getString("image")));
   return content;
+ }
+ // Factor repeated field names out of dense trees. Preserve order and all values,
+ // including bounds on unlabeled controls. A row starts with a layout index.
+ private static void packRows(JSONObject data)throws JSONException{
+  JSONArray nodes=data.optJSONArray("nodes");
+  if(nodes==null||nodes.length()<12)return;
+  String[] columns={"text","description","hint","id","bounds","editable","clickable","password","visual"};
+  java.util.Map<Integer,Integer> index=new java.util.HashMap<>();
+  JSONArray layouts=new JSONArray(),rows=new JSONArray();
+  for(int i=0;i<nodes.length();i++){
+   JSONObject node=nodes.getJSONObject(i);
+   int mask=0;
+   for(int j=0;j<columns.length;j++)if(node.has(columns[j]))mask|=1<<j;
+   if(Integer.bitCount(mask)!=node.length())return;
+   Integer layout=index.get(mask);
+   if(layout==null){
+    layout=layouts.length();
+    index.put(mask,layout);
+    JSONArray names=new JSONArray();
+    for(String key:columns)if(node.has(key))names.put(key);
+    layouts.put(names);
+   }
+   JSONArray row=new JSONArray().put(layout);
+   for(String key:columns)if(node.has(key))row.put(node.get(key));
+   rows.put(row);
+  }
+  if(rows.toString().length()+layouts.toString().length()+32>=nodes.toString().length())return;
+  data.remove("nodes");
+  data.put("node_layouts",layouts).put("node_rows",rows);
  }
  private static JSONArray compactNodes(JSONArray nodes)throws JSONException{
   JSONArray result=new JSONArray();

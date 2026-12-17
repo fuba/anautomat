@@ -101,6 +101,8 @@ On 2026-12-15, the same test APK ran three times per build on the AndroidUse_Tes
 
 The planner uses a persistent Responses WebSocket with `store=false`. Up to six consecutive node-only requests can share a response chain. Each continued turn sends a fresh screen, new history entries and changed workspace and launcher data. History truncation, image input or a new planner starts a fresh chain. Launcher labels are cached for up to 30 seconds within a run.
 
+For screens with at least 12 nodes, the planner groups repeated property names in `node_layouts` when this shortens the screen JSON. Each `node_rows` entry begins with its zero-based layout index followed by values in that layout's order. This preserves node order, duplicate labels, flags and coordinates. Scripts and local guards use the original tree. In the 120-node JVM fixture the screen JSON decreased from 8,981 to 5,793 characters. This excludes instructions and schema and does not measure inference latency.
+
 A `form` expands into same-app fills and an optional final target click. The app validates the full batch and resolves each target again. No artificial delay separates independent fields. Use a normal macro if the UI needs time to validate or react between fields.
 
 For an explicit goal clause such as “Finish when PASS is visible.” the planner may propose `finish_when` for a final tap. Only a new unique non-editable, non-clickable exact text match in the same package can finish locally. Ambiguous or missing evidence goes back to the model. This does not prove anything outside the observed screen.
