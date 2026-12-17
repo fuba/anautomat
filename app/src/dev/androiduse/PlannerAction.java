@@ -23,6 +23,12 @@ final class PlannerAction {
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
   Object finish=action.remove("finish_when");
   if("form".equals(action.optString("type")))action=form(action,observation);
+  if("react".equals(action.optString("type"))){
+   String pkg=observation.optString("package","");
+   if(action.length()!=3||pkg.isEmpty()||pkg.equals("null"))throw new IOException("Invalid reaction context");
+   JSONObject wait=new JSONObject().put("type","wait").put("expect_package",pkg).put("delay_ms",0).put("cases",action.getJSONArray("cases"));
+   action=new JSONObject().put("type","macro").put("reason",action.get("reason")).put("actions",new JSONArray().put(wait));
+  }
   if("navigate".equals(action.optString("type"))){
    String pkg=observation.optString("package","");
    JSONArray path=action.getJSONArray("path"),steps=new JSONArray();
@@ -136,6 +142,8 @@ final class PlannerAction {
   variants.put(action(other.toArray(new String[0])));
   variants.put(action("ask_user").put("text",field("string")));
   variants.put(action("open_screen").put("screen",field("string").put("enum",new JSONArray(Protocol.SCREENS))));
+  variants.put(action("react").put("cases",field("array").put("minItems",1).put("maxItems",8)
+      .put("items",strict(new JSONObject().put("when",field("string")).put("target",field("string"))))));
   variants.put(action("navigate").put("path",field("array").put("items",field("string")).put("minItems",2).put("maxItems",6)));
   variants.put(action("form").put("fields",field("array").put("minItems",1).put("maxItems",MacroPlan.MAX_ACTIONS)
       .put("items",strict(new JSONObject().put("target",field("string")).put("text",field("string")))))

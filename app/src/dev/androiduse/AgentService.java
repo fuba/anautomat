@@ -27,7 +27,7 @@ public class AgentService extends AccessibilityService {
  public void onAccessibilityEvent(AccessibilityEvent e){
   boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
   if(web!=null&&window)web.changed();
-  if(macro!=null&&(window||e.getEventType()==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED))macro.changed();
+  if(macro!=null&&(window||e.getEventType()==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED||e.getEventType()==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))macro.changed();
   PendingObservation pending=pendingObservation;
   if(pending==null||e.getPackageName()==null)return;
   String source=e.getPackageName().toString();
@@ -377,7 +377,7 @@ public class AgentService extends AccessibilityService {
  }
  void performPrimitive(JSONObject a,int id,Runnable success,java.util.function.Consumer<String> failure){
   if(!running||id!=generation)return;
-  try{String expected=MacroPlan.guard(a,"expect_package"),expectedText=MacroPlan.guard(a,"expect_text");AccessibilityNodeInfo guardedRoot=null;if(!expected.isEmpty()||!expectedText.isEmpty()){AccessibilityNodeInfo current=getRootInActiveWindow();guardedRoot=current;if(!expected.isEmpty()&&(current==null||!expected.contentEquals(current.getPackageName()==null?"":current.getPackageName())))throw new Exception("App changed before operation");if(!expectedText.isEmpty()&&!visibleText(current,expectedText,0,new int[1]))throw new Exception("Visible text changed before operation");}String type=a.getString("type");switch(type){
+  try{String expected=MacroPlan.guard(a,"expect_package"),expectedText=MacroPlan.guard(a,"expect_text");AccessibilityNodeInfo guardedRoot=null;if(!expected.isEmpty()||!expectedText.isEmpty()){AccessibilityNodeInfo current=getRootInActiveWindow();guardedRoot=current;if(!expected.isEmpty()&&(current==null||!expected.contentEquals(current.getPackageName()==null?"":current.getPackageName())))throw new Exception("App changed before operation");if(a.has("cases")?!expectedText.equals(UiTarget.condition(current,a.getJSONArray("cases"))):!expectedText.isEmpty()&&!visibleText(current,expectedText,0,new int[1]))throw new Exception("Visible text changed before operation");}String type=a.getString("type");switch(type){
    case "tap":case "long_press":case "swipe":Path p=new Path();p.moveTo((float)a.getDouble("x"),(float)a.getDouble("y"));if(type.equals("swipe"))p.lineTo((float)a.getDouble("x2"),(float)a.getDouble("y2"));GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,MacroPlan.gestureDuration(a))).build();
     if(!dispatchGesture(gesture,new GestureResultCallback(){public void onCompleted(GestureDescription d){success.run();}public void onCancelled(GestureDescription d){failure.accept(I18n.text(AgentService.this,"gesture_cancelled"));}},null))throw new Exception("Gesture rejected");return;
    case "text":AccessibilityNodeInfo root=getRootInActiveWindow();AccessibilityNodeInfo focus=root==null?null:root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);if(focus==null||!focus.isEditable())throw new Exception(I18n.text(this,"focus_input"));Bundle text=new Bundle();text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,a.getString("text"));if(!focus.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text))throw new Exception("Text rejected");break;
@@ -454,6 +454,7 @@ public class AgentService extends AccessibilityService {
  void runMacro(MacroPlan plan,int id,String trace){
   if(!running||id!=generation)return;macroTrace=trace;archive().artifact(trace+".macro.json","application/json",plan.actions.toString());MacroExecution[] current=new MacroExecution[1];
   MacroExecution run=new MacroExecution(plan,new MacroExecution.Driver(){
+   public String condition(JSONArray cases)throws Exception{return UiTarget.condition(getRootInActiveWindow(),cases);}
    public boolean visible(String target)throws Exception{return UiTarget.lookup(getRootInActiveWindow(),target,false)!=null;}
    public String packageName(){AccessibilityNodeInfo root=getRootInActiveWindow();return root==null?"":String.valueOf(root.getPackageName());}
    public boolean containsText(String text){return visibleText(getRootInActiveWindow(),text,0,new int[1]);}

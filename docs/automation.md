@@ -8,6 +8,27 @@ At run start and resume the planner starts connecting while Android dismisses th
 
 With an OpenAI API key, Settings → API speed can request [Fast](https://developers.openai.com/api/docs/guides/fast-mode/) or, for supported model IDs, [Ultrafast](https://developers.openai.com/api/docs/guides/ultrafast-mode/). Both can increase the cost of every model call. The default omits the service tier and leaves the choice to the project. Changing the model or replacing the key clears the choice. ChatGPT sign-in does not request a paid API tier. Availability, latency and actual processing depend on the provider and account.
 
+## Conditional navigation
+
+For a known set of read-only outcomes the planner can issue a single `react` action with one to eight `cases`. Each case specifies exact visible text in `when` and a fixed tap selector in `target`. A matching label may already be visible. Otherwise the device listens for accessibility events for up to five seconds, checking every 100 ms if events are missed. The service checks the package, the unique condition and the tap target again before dispatch. An ambiguous condition, visible password field, missing target or package change ends the batch. An editable field cannot select a branch. The macro result records selected branches and the completed count separately.
+
+Starlark can queue the same check as a guarded wait. This is the only conditional operation in the example. The sandbox itself receives no new screen data.
+
+```python
+def main():
+    macro([{
+        "type": "wait",
+        "expect_package": screen["package"],
+        "delay_ms": 0,
+        "cases": [
+            {"when": "Red", "target": "Report"},
+            {"when": "Blue", "target": "Chart"},
+        ],
+    }])
+```
+
+Use `./scripts/test-device.ps1 -LiveReact` on AndroidUse_Test with ChatGPT signed in. It consumes ChatGPT usage. The test asks the model to plan from a synthetic screen, checks both mappings, then reuses that plan in nine trials with a randomly chosen label. Each trial starts the action before revealing the label. On 2026-12-17 two plans took 7.173 and 2.784 seconds. All 18 choices were correct. The median from setting the label to receiving the click was 39 ms in each run. That interval excludes planning, rendering to display pixels and subsequent verification. The benchmark tests preplanned reactions to accessible labels only.
+
 ## Action timing
 
 The planner returns a single typed action. Only fields relevant to that action are required. A tap needs its type, reason and two coordinates. The host waits for a completed response and validates the action before dispatch. The model receives a compact copy of visible nodes with empty strings and false flags omitted. Starlark retains the full node dictionaries.

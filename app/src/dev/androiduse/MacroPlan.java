@@ -9,13 +9,30 @@ final class MacroPlan {
  static final int MAX_ACTIONS=32,DEFAULT_DELAY=100;
  static final long MAX_DELAY=(1L<<53)-1; // Largest safe JSON integer.
  static final Set<String> TYPES=new HashSet<>(Arrays.asList("tap","tap_target","fill","long_press","swipe","text","input_text","press_enter","launch","back","home","recents","notifications","quick_settings","wait"));
- static final Set<String> KEYS=new HashSet<>(Arrays.asList("type","reason","x","y","x2","y2","text","target","package","delay_ms","await_new","expect_package","expect_text"));
+ static final Set<String> KEYS=new HashSet<>(Arrays.asList("type","reason","x","y","x2","y2","text","target","package","delay_ms","await_new","cases","expect_package","expect_text"));
  final JSONArray actions;final int count;
  MacroPlan(JSONArray input,int width,int height)throws Exception{
   if(input.length()<1||input.length()>MAX_ACTIONS||input.toString().length()>32768)throw new IOException("Macro must contain 1 to 32 bounded actions");
   actions=new JSONArray(input.toString());
   for(int i=0;i<actions.length();i++){
    JSONObject action=actions.getJSONObject(i);for(java.util.Iterator<String> keys=action.keys();keys.hasNext();){String key=keys.next();if(!KEYS.contains(key))throw new IOException("Unknown macro field: "+key);}
+   if(action.has("cases")){
+    if(!"wait".equals(action.getString("type"))||guard(action,"expect_package").isEmpty()||action.has("expect_text")||action.has("target"))
+     throw new IOException("Invalid conditional wait");
+    JSONArray cases=action.getJSONArray("cases");
+    if(cases.length()<1||cases.length()>8)throw new IOException("Expected 1 to 8 branches");
+    Set<String> seen=new HashSet<>();
+    for(int j=0;j<cases.length();j++){
+     JSONObject branch=cases.getJSONObject(j);
+     if(branch.length()!=2)throw new IOException("Unexpected branch field");
+     for(String key:new String[]{"when","target"}){
+      Object value=branch.get(key);
+      if(!(value instanceof String)||((String)value).trim().isEmpty()||((String)value).length()>256||value.equals("id:"))
+       throw new IOException("Invalid branch label");
+     }
+     if(!seen.add(branch.getString("when")))throw new IOException("Duplicate condition");
+    }
+   }
    if(!TYPES.contains(action.getString("type")))throw new IOException("Nested or unknown macro action");
    if(!action.has("reason"))action.put("reason","");Protocol.validatePrimitive(action,width,height);
    delay(action);

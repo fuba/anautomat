@@ -6,11 +6,12 @@ import org.json.*;
 /** Sequential callback execution, never parallel taps. Cancellation discards the remaining batch. */
 final class MacroExecution {
  static final long TIMEOUT=20000;
- interface Driver {boolean visible(String target)throws Exception;String packageName();boolean containsText(String text);void perform(JSONObject action,Runnable success,Consumer<String> failure);}
+ interface Driver {String condition(JSONArray cases)throws Exception;boolean visible(String target)throws Exception;String packageName();boolean containsText(String text);void perform(JSONObject action,Runnable success,Consumer<String> failure);}
  interface Scheduler {void post(Runnable task,long delay);void remove(Runnable task);}
  final MacroPlan plan;final Driver driver;final Scheduler scheduler;final LongSupplier clock;final Consumer<JSONObject> result;
  int completed;boolean active,inFlight;long deadline;
  private long waitingUntil;
+ private final JSONArray decisions=new JSONArray();
  void changed(){
   if(active&&waitingUntil!=0){scheduler.remove(advance);scheduler.post(advance,0);}
  }
@@ -39,10 +40,28 @@ final class MacroExecution {
     }
     waitingUntil=0;
    }
-   String text=MacroPlan.guard(action,"expect_text");
-   if(!text.isEmpty()&&!driver.containsText(text)){finish("failed","Macro text guard failed");return;}
-   int index=completed;
    long delay=MacroPlan.delay(action);
+   if(action.has("cases")){
+    long now=clock.getAsLong();
+    if(waitingUntil==0)waitingUntil=now+5000;
+    if(now>=waitingUntil){finish("failed","Condition timed out");return;}
+    JSONArray cases=action.getJSONArray("cases");
+    String condition=driver.condition(cases);
+    if(condition==null){scheduler.post(advance,100);return;}
+    waitingUntil=0;
+    String target=null;
+    for(int i=0;i<cases.length();i++){
+     JSONObject branch=cases.getJSONObject(i);
+     if(condition.equals(branch.getString("when")))target=branch.getString("target");
+    }
+    if(target==null)throw new IllegalArgumentException();
+    decisions.put(new JSONObject().put("index",completed).put("when",condition).put("target",target));
+    action=new JSONObject().put("type","tap_target").put("expect_package",expected)
+        .put("target",target).put("expect_text",condition).put("cases",cases);
+   }
+   String text=MacroPlan.guard(action,"expect_text");
+   if(!action.has("cases")&&!text.isEmpty()&&!driver.containsText(text)){finish("failed","Macro text guard failed");return;}
+   int index=completed;
    // Only an outstanding Android operation can time out. A requested wait is cancellable idle time.
    inFlight=true;
    deadline=clock.getAsLong()+TIMEOUT;
@@ -64,5 +83,5 @@ final class MacroExecution {
  }
  void finish(String status,String error){if(!active)return;clear();result.accept(snapshot(status,error));}
  JSONObject cancel(String reason){clear();return snapshot("cancelled",reason);}
- JSONObject snapshot(String status,String error){try{return new JSONObject().put("type","tool_result").put("tool","macro").put("status",status).put("completed",completed).put("total",plan.count).put("in_flight",inFlight).put("error",error==null?"":error.substring(0,Math.min(512,error.length())));}catch(JSONException e){throw new IllegalStateException(e);}}
+ JSONObject snapshot(String status,String error){try{return new JSONObject().put("type","tool_result").put("tool","macro").put("status",status).put("completed",completed).put("total",plan.count).put("decisions",decisions).put("in_flight",inFlight).put("error",error==null?"":error.substring(0,Math.min(512,error.length())));}catch(JSONException e){throw new IllegalStateException(e);}}
 }

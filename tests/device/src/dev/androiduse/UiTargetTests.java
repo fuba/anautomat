@@ -13,8 +13,8 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display;
- public void onCreate(Bundle state){super.onCreate(state);display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact;
+ public void onCreate(Bundle state){super.onCreate(state);liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
   if(display){result.putString("stream",liveDisplay(host));finish(status,result);return;}
@@ -189,6 +189,7 @@ public final class UiTargetTests extends Instrumentation {
     LinearLayout panel=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
     panel.removeViews(panel.getChildCount()-2,2);
    });
+   String reaction=react(host,service,observation);
    CountDownLatch cancelled=new CountDownLatch(1);
    JSONObject wait=new JSONObject().put("type","wait").put("reason","Wait");
    runOnMainSync(()->{
@@ -201,11 +202,79 @@ public final class UiTargetTests extends Instrumentation {
    runOnMainSync(()->{service.history=new JSONArray();service.running=true;});
    String online=live?liveForm(host,service,false):"";
    if(compare)online+=liveForm(host,service,true);
-   return navTime+online+"Navigation including 250 ms reveal (ms) "+navigation+"\nMacro vs form to verified PASS (ms) "+Arrays.deepToString(forms)+"\nText to fresh tree (ms) "+Arrays.toString(times)+", median "+times[times.length/2]+"\n";
+   return reaction+navTime+online+"Navigation including 250 ms reveal (ms) "+navigation+"\nMacro vs form to verified PASS (ms) "+Arrays.deepToString(forms)+"\nText to fresh tree (ms) "+Arrays.toString(times)+", median "+times[times.length/2]+"\n";
   }finally{
    automation.setOnAccessibilityEventListener(null);
    runOnMainSync(()->{service.running=false;service.isolated.writer.shutdown();service.handler.removeCallbacksAndMessages(null);});
   }
+ }
+ String react(Activity host,TimingService service,JSONObject observation)throws Exception{
+  long[] times=new long[9],shown={0},clicked={0};
+  String[] chosen={""};
+  LinearLayout[] layout={null};
+  runOnMainSync(()->{
+   LinearLayout panel=layout[0]=(LinearLayout)host.findViewById(android.R.id.edit).getParent();
+   for(String label:new String[]{"Report","Chart"}){
+    Button b=new Button(host);b.setText(label);b.setAllCaps(false);
+    b.setOnClickListener(v->{
+     clicked[0]=SystemClock.uptimeMillis();chosen[0]=label;
+     ((TextView)panel.getChildAt(2)).setText("PASS");
+    });
+    panel.addView(b);
+   }
+  });
+  JSONObject action=PlannerAction.decode(new JSONObject("{action:{type:'react',reason:'Test',cases:[{when:'Red',target:'Report'},{when:'Blue',target:'Chart'}]}}").toString(),observation);
+  String planning="";
+  if(liveReact){
+   runOnMainSync(()->((TextView)layout[0].getChildAt(2)).setText("WAITING"));
+   waitForIdleSync();SystemClock.sleep(120);
+   DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+   if(planner.api)throw new AssertionError("Benchmark requires ChatGPT");
+   try{
+    long started=SystemClock.uptimeMillis();
+    JSONArray nodes=new JSONArray();
+    AccessibilityNodeInfo root=service.getRootInActiveWindow();
+    if(root==null||!host.getPackageName().contentEquals(root.getPackageName()))throw new AssertionError("Unexpected screen");
+    UiTarget.find(root,"Report",false);UiTarget.find(root,"Chart",false);
+    service.tree(root,nodes,0);
+    JSONObject obs=new JSONObject(observation.toString()).put("nodes",nodes).put("history",new JSONArray())
+      .put("step",0).put("vision","nodes").put("goal","When WAITING changes to Red, open Report. If it changes to Blue, open Chart instead. Both are read-only views. Tap once when the label appears in the next few seconds.");
+    JSONObject planned=planner.next(obs,(k,v)->{});
+    JSONArray ops=planned.optJSONArray("actions");
+    if(!"macro".equals(planned.optString("type"))||ops==null||ops.length()!=1)throw new AssertionError("Expected conditional wait, received "+planned.optString("type"));
+    JSONObject wait=ops.getJSONObject(0);
+    if(!"wait".equals(wait.optString("type"))||!host.getPackageName().equals(wait.optString("expect_package"))||wait.optLong("delay_ms",-1)!=0)throw new AssertionError("Unexpected operation");
+    JSONArray cases=wait.getJSONArray("cases");
+    if(cases.length()!=2)throw new AssertionError("Incomplete branches");
+    for(int i=0;i<cases.length();i++){
+     JSONObject pair=cases.getJSONObject(i);
+     String when=pair.getString("when"),target=pair.getString("target");
+     if(!("Red".equals(when)&&"Report".equals(target)||"Blue".equals(when)&&"Chart".equals(target)))throw new AssertionError("Wrong mapping");
+    }
+    action=planned;
+    planning="Live branch plan ms="+(SystemClock.uptimeMillis()-started)+"\n";
+   }finally{planner.cancel();}
+  }
+  final JSONObject validated=action;
+  for(int i=0;i<times.length;i++){
+   CountDownLatch done=new CountDownLatch(1);
+   String[] signal={null};
+   runOnMainSync(()->{
+    TextView status=(TextView)layout[0].getChildAt(2);
+    status.setText("WAITING");chosen[0]="";clicked[0]=0;
+    service.done=done;service.started=SystemClock.uptimeMillis();service.execute(validated,service.generation);
+    service.handler.postDelayed(()->{
+     signal[0]=java.util.concurrent.ThreadLocalRandom.current().nextBoolean()?"Red":"Blue";
+     shown[0]=SystemClock.uptimeMillis();status.setText(signal[0]);
+    },180);
+   });
+   if(!done.await(6,TimeUnit.SECONDS)||!service.pass||clicked[0]<shown[0]||
+      !chosen[0].equals("Red".equals(signal[0])?"Report":"Chart"))throw new AssertionError("Incorrect reaction");
+   times[i]=clicked[0]-shown[0];
+  }
+  Arrays.sort(times);
+  runOnMainSync(()->{LinearLayout panel=layout[0];panel.removeViews(panel.getChildCount()-2,2);});
+  return planning+"Conditional label update to click (ms) "+Arrays.toString(times)+" median "+times[4]+"\n";
  }
  String liveNavigation(Activity host,TimingService service,boolean batch)throws Exception{
   DirectPlanner planner=new DirectPlanner(host,new UsageMeter());

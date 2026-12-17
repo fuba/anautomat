@@ -25,6 +25,27 @@ final class UiTarget {
   for(CharSequence value:new CharSequence[]{node.getText(),node.getContentDescription(),node.getHintText()})if(value!=null&&target.contentEquals(value))return true;
   return false;
  }
+ // A branch can only be selected by one exact, non-editable visible label.
+ static String condition(AccessibilityNodeInfo root,org.json.JSONArray cases)throws Exception{
+  if(root==null)throw new Exception("Missing screen");
+  java.util.Set<String> labels=new java.util.HashSet<>();
+  for(int i=0;i<cases.length();i++)labels.add(cases.getJSONObject(i).getString("when"));
+  String[] found={null};
+  condition(root,labels,found,0,new int[1]);
+  return found[0];
+ }
+ private static void condition(AccessibilityNodeInfo node,java.util.Set<String> labels,String[] found,int depth,int[] count)throws Exception{
+  if(node==null)return;
+  if(depth>18||count[0]++>=350)throw new Exception("Incomplete condition scan");
+  if(node.isVisibleToUser()){
+   if(node.isPassword())throw new Exception("Password screen");
+   if(!node.isEditable()&&node.getText()!=null&&labels.contains(node.getText().toString())){
+    if(found[0]!=null)throw new Exception("Ambiguous condition");
+    found[0]=node.getText().toString();
+   }
+  }
+  for(int i=0;i<node.getChildCount();i++)condition(node.getChild(i),labels,found,depth+1,count);
+ }
  static void click(AccessibilityNodeInfo node)throws Exception{
   for(int depth=0;node!=null&&depth<8;depth++,node=node.getParent()){
    if(!node.isVisibleToUser()||!node.isEnabled())throw new Exception("UI target is unavailable or disabled");
