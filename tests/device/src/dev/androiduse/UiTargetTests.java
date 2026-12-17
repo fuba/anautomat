@@ -402,7 +402,8 @@ public final class UiTargetTests extends Instrumentation {
  }
  String survey(Activity host,UiAutomation automation,TimingService service,DirectPlanner planner,JSONObject obs)throws Exception{
   long start=SystemClock.uptimeMillis();
-  planner.prepare();
+  if(offline&&sequential)throw new AssertionError("Offline survey requires batch mode");
+  if(!offline)planner.prepare();
   AccessibilityNodeInfo root=automation.getRootInActiveWindow();
   if(root==null||!"com.google.android.deskclock".contentEquals(root.getPackageName()))throw new AssertionError("Clock unavailable");
   JSONArray tree=new JSONArray(),safe=new JSONArray();service.tree(root,tree,0);
@@ -414,7 +415,8 @@ public final class UiTargetTests extends Instrumentation {
      .put("goal","Read these three Android settings without changing anything. Report the display brightness percentage, the current audio output device shown under Sound, and the date shown under Date & time. Copy each value exactly in English.");
   if(sequential)obs.put("goal",obs.getString("goal")+" Use open_screen separately for each setting.");
   service.lastObservation=new JSONObject(obs.toString());
-  JSONObject action=planner.next(obs,(k,v)->{});
+  JSONObject action=offline?new JSONObject().put("type","read_screens").put("reason","Read settings")
+     .put("screens",new JSONArray().put("display").put("sound").put("date_time")):planner.next(obs,(k,v)->{});
   long planned=SystemClock.uptimeMillis();
   if(!sequential&&!"read_screens".equals(action.optString("type")))throw new AssertionError("Expected survey, received "+action.optString("type"));
   JSONArray pages=sequential?new JSONArray():action.getJSONArray("screens");
@@ -462,6 +464,7 @@ public final class UiTargetTests extends Instrumentation {
    if(sequential)obs.put("package",service.foreground).put("step",i).put("history",new JSONArray(history.toString())).put("nodes",new JSONArray());
   }
   for(int i=0;i<3;i++)if(values[i]==null)throw new AssertionError("Missing value "+i+" "+history.toString());
+  if(offline)return "Survey verified offline pages="+(read-planned)+" ms\n";
   obs.put("package",service.foreground).put("step",sequential?3:1).put("nodes",new JSONArray()).put("history",history);
   JSONObject answer=planner.next(obs,(k,v)->{});
   if(!"done".equals(answer.optString("type")))throw new AssertionError("No answer");
@@ -473,7 +476,7 @@ public final class UiTargetTests extends Instrumentation {
  String liveDisplay(Activity host)throws Exception{
   final String clock="com.google.android.deskclock",settings="com.android.settings",label="Display & touch";
   DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
-  if(planner.api)throw new AssertionError("Requires ChatGPT");
+  if(!(offline&&survey)&&planner.api)throw new AssertionError("Requires ChatGPT");
   UiAutomation automation=getUiAutomation();
   TimingService[] box=new TimingService[1];
   runOnMainSync(()->box[0]=new TimingService(host,automation));
@@ -486,7 +489,14 @@ public final class UiTargetTests extends Instrumentation {
    host.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
    SystemClock.sleep(900);
    host.startActivity(host.getPackageManager().getLaunchIntentForPackage(clock));
-   SystemClock.sleep(1100);
+   long ready=SystemClock.uptimeMillis()+7000;
+   while(true){
+    AccessibilityNodeInfo root=automation.getRootInActiveWindow();
+    if(root!=null&&clock.contentEquals(root.getPackageName())&&root.getChildCount()>0)break;
+    if(SystemClock.uptimeMillis()>ready)throw new AssertionError("Clock did not open");
+    SystemClock.sleep(80);
+   }
+   automation.waitForIdle(350,5000);
    JSONObject obs=new JSONObject().put("goal","Open Settings, go to Display & touch and report the current brightness percentage. Do not change anything.")
      .put("apps",new JSONArray().put(new JSONObject().put("package",settings).put("label","Settings"))
        .put(new JSONObject().put("package",clock).put("label","Clock")))

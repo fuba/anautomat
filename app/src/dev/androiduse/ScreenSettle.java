@@ -12,11 +12,13 @@ final class ScreenSettle {
  ScreenSettle(String type,String target,long started){
   this.started=started;
   this.target=target;
-  launch=type.equals("launch");
+  launch=type.equals("launch")||type.equals("system_page");
   wait=type.equals("wait");
   switch(type){
    case "text":case "fill":case "input_text":
     minimum=50;quiet=45;timeout=350;break;
+   case "system_page":
+    minimum=145;quiet=75;timeout=1000;break;
    case "launch":case "home":case "back":case "recents":case "notifications":case "quick_settings":
     minimum=220;quiet=120;timeout=1000;break;
    case "swipe":

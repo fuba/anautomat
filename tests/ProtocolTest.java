@@ -71,6 +71,13 @@ public final class ProtocolTest {
   launch.finish(10);
   check(!launch.change(50,50,"old",true)&&launch.due()==1010);
   check(launch.change(50,50,"new",true)&&launch.due()==230);
+  ScreenSettle page=new ScreenSettle("system_page","settings",100);
+  page.finish(150);
+  check(!page.change(160,175,"clock",true)&&page.due()==1150);
+  check(page.change(170,180,"settings",true)&&page.due()==295);
+  check(page.change(300,310,"settings",false)&&page.due()==385);
+  check(page.waitingForApp("clock",700)&&!page.waitingForApp("settings",700));
+  check(!page.waitingForApp("",1750));
   ScreenSettle wait=new ScreenSettle("wait","app",0);
   wait.finish(10);
   check(!wait.change(20,30,"app",true)&&wait.due()==1010);

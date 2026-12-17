@@ -63,6 +63,8 @@ For a read-only question involving multiple system pages, `read_screens` opens t
 
 On the English AndroidUse_Test emulator, `./scripts/test-device.ps1 -LiveSurvey` starts in Clock and asks ChatGPT for display brightness, audio output and date. The test resets the Settings task and allows only these three pages. It sends a filtered subset of labels and checks all three values against the reply. Use `-SequentialSurvey` to request one page per turn. Both options use ChatGPT quota.
 
+Use `-OfflineSurvey` to measure only on-device execution of the same three-page batch. This supplies a fixed plan, checks the captured values against the expected formats and output device, and makes no model requests. On 2026-12-17 three baseline runs took 3,147, 2,408 and 2,124 ms. With animation suppression requested for system destinations and the shorter settling interval, five runs took 2,049, 1,736, 2,373, 1,959 and 2,240 ms. Sample sizes are small and the ranges overlap. Android can ignore the animation flag.
+
 On 2026-12-17 five successful batched trials took 8.961, 7.155, 10.826, 9.508 and 7.385 seconds. Three sequential trials took 12.777, 13.619 and 12.478 seconds. This small comparison includes planning and answering, and excludes the initial test setup. It measures settings navigation on a single device.
 
 ## Action timing
@@ -82,7 +84,8 @@ After an operation completes, the service waits for relevant accessibility chang
 | Text replacement, fill, input method text | 50 ms | 45 ms | 350 ms |
 | Tap, long press, Enter | 100 ms | 80 ms | 1,000 ms |
 | Swipe | 100 ms | 100 ms | 600 ms |
-| Launch, system navigation | 220 ms | 120 ms | 1,000 ms |
+| Direct Settings and Clock destinations | 145 ms | 75 ms | 1,000 ms |
+| Launch, other system navigation | 220 ms | 120 ms | 1,000 ms |
 
 After an app launch, if the target is still absent when settling ends, the service checks the foreground at 60 ms intervals until the target appears or 1.6 seconds from launch completion have elapsed.
 

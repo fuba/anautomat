@@ -34,7 +34,7 @@ public class AgentService extends AccessibilityService {
  private void openPage(String screen,int id)throws Exception{
   Intent intent=systemScreen(screen);
   if(pages!=null)expectedApp=intent.getPackage();
-  pendingObservation=new PendingObservation(new JSONObject().put("type","launch").put("package",intent.getPackage()),id);
+  pendingObservation=new PendingObservation(new JSONObject().put("type","system_page").put("package",intent.getPackage()),id);
   startActivity(intent);
   pendingObservation.completed();
  }
@@ -104,7 +104,7 @@ public class AgentService extends AccessibilityService {
   PendingObservation(JSONObject action,int id){
    this.id=id;
    String type=action.optString("type");
-   String target=type.equals("launch")?action.optString("package"):action.optString("expect_package",lastObservation.optString("package"));
+   String target=(type.equals("launch")||type.equals("system_page"))?action.optString("package"):action.optString("expect_package",lastObservation.optString("package"));
    settle=new ScreenSettle(type,target,SystemClock.uptimeMillis());
   }
   void schedule(){
@@ -484,7 +484,7 @@ public class AgentService extends AccessibilityService {
    case "timers":action=AlarmClock.ACTION_SHOW_TIMERS;break;
    default:throw new IOException("Unknown screen");
   }
-  Intent intent=new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  Intent intent=new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION);
   // A reused Settings task can otherwise reopen whichever subpage was last on top.
   if(!screen.equals("alarms")&&!screen.equals("timers"))intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
   android.content.pm.ResolveInfo handler=getPackageManager().resolveActivity(intent,

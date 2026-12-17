@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -78,9 +78,9 @@ if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch){
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Dispatch verified'){throw 'Dispatch failed'}
  return
 }
-if($LiveSurvey -or $SequentialSurvey){
+if($LiveSurvey -or $SequentialSurvey -or $OfflineSurvey){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
- $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e survey true -e sequential $SequentialSurvey.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e survey true -e offline $OfflineSurvey.ToString().ToLower() -e sequential $SequentialSurvey.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
  $output
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Survey verified'){throw 'Live survey failed'}
  return
