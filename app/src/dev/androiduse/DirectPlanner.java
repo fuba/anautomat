@@ -90,7 +90,9 @@ final class DirectPlanner {
   JSONObject format=new JSONObject().put("type","json_schema").put("name","android_action").put("strict",true).put("schema",PlannerAction.schema(code,inspect));
   JSONObject body=new JSONObject().put("model",model).put("instructions",instructions).put("input",new JSONArray().put(new JSONObject().put("role","user").put("content",content))).put("store",false).put("stream",true).put("text",new JSONObject().put("format",format));
   if(api&&!tier.isEmpty())body.put("service_tier",tier);
-  if(!api){
+  if(model.equals("gpt-6.1-terra")){
+   body.put("reasoning",new JSONObject().put("effort","none"));
+  }else if(!api){
    JSONObject reasoning=new JSONObject().put("summary","auto");
    if(model.equals("gpt-6.3-astra"))reasoning.put("effort","low");
    body.put("reasoning",reasoning);

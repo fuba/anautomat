@@ -24,6 +24,27 @@ public class AgentService extends AccessibilityService {
  PendingObservation pendingObservation;
  private String finishMarker,finishPackage;
  long lastScreenshot;
+ private JSONObject loop;
+ private int remaining;
+ private final java.util.Set<String> tapped=new java.util.HashSet<>();
+ private String loopApp,loopNodes;
+ private void endLoop(){loop=null;remaining=0;tapped.clear();loopApp=null;loopNodes=null;}
+ private boolean canLoop(JSONObject frame)throws Exception{
+  JSONArray nodes=frame.getJSONArray("nodes");
+  if(!"nodes".equals(frame.optString("vision"))||!loopApp.equals(frame.optString("package"))||loopApp.isEmpty()
+      ||nodes.toString().equals(loopNodes)||Observation.needsImage(nodes,false))return false;
+  for(int i=0;i<nodes.length();i++)if(nodes.getJSONObject(i).optBoolean("password"))return false;
+  return true;
+ }
+ private boolean advanceLoop(JSONObject frame,int id)throws Exception{
+  if(loop==null)return false;
+  if(remaining==0||!AutomationSettings.codeEnabled(this)||!canLoop(frame)){
+   endLoop();return false;
+  }
+  lastObservation=frame;step++;budget.consume();
+  runCode(loop,id);
+  return true;
+ }
  public void onAccessibilityEvent(AccessibilityEvent e){
   boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
   if(web!=null&&window)web.changed();
@@ -209,6 +230,10 @@ public class AgentService extends AccessibilityService {
    }
    boolean password=false;
    for(int i=0;i<nodes.length();i++)if(nodes.getJSONObject(i).optBoolean("password"))password=true;
+   if(loop!=null){
+    request.put("vision",password?"unavailable":"nodes");
+    if(advanceLoop(request,id))return;
+   }
    if(password||!Observation.needsImage(nodes,wantImage)){
     submitObservation(request,id,password?"unavailable":"nodes");return;
    }
@@ -326,6 +351,13 @@ public class AgentService extends AccessibilityService {
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
    if(type.equals("inspect_screen")){wantImage=true;observe(id);return;}
    if(type.equals("done")||type.equals("blocked")){if(floating!=null)floating.reveal();stopGoal(I18n.text(this,type.equals("done")?"completed_prefix":"blocked_prefix")+a.optString("reason"));return;}
+   if(type.equals("screen_loop")){
+    loopApp=lastObservation.optString("package");
+    if(!AutomationSettings.codeEnabled(this)||!canLoop(lastObservation)){
+     endLoop();replan(id,"sandbox_failed",failure(type,"rejected","Requires accessible text and code enabled"));return;
+    }
+    loop=a;remaining=a.getInt("steps");runCode(a,id);return;
+   }
    if(type.equals("run_code")){runCode(a,id);return;}
    if(WorkspacePolicy.lookup(type)){lookup(a,id);return;}
    if(type.equals("list_macros")||type.equals("read_macro")||type.equals("save_macro")){workspace(a,id);return;}
@@ -391,7 +423,11 @@ public class AgentService extends AccessibilityService {
  }
  void runCode(JSONObject action,int id)throws Exception{
   if(!AutomationSettings.codeEnabled(this))throw new Exception(I18n.text(this,"sandbox_disabled"));
-  if(floating!=null)floating.reveal();log(I18n.text(this,"sandbox_running"));logSource(action.getString("code"));String trace=archive().recordCode(step,action);sandboxTrace=trace;SandboxClient current=new SandboxClient(this);sandbox=current;
+  if(floating!=null)floating.reveal();
+  log(I18n.text(this,"sandbox_running"));
+  if(loop==null||loopNodes==null)logSource(action.getString("code"));
+  if(loop!=null){remaining--;loopNodes=lastObservation.getJSONArray("nodes").toString();}
+  String trace=archive().recordCode(step,action);sandboxTrace=trace;SandboxClient current=new SandboxClient(this);sandbox=current;
   current.run(action.getString("code"),action.isNull("input")?"{}":action.getString("input"),lastObservation.toString(),sandboxState.toString(),(result,error)->{
    if(!running||generation!=id||sandbox!=current)return;sandbox=null;sandboxTrace="";
    if(result==null){codeFailure(id,trace,"failed",error);return;}
@@ -401,6 +437,21 @@ public class AgentService extends AccessibilityService {
     if(state.toString().length()>SandboxEngine.MAX_STATE)throw new IOException("Sandbox state too large");
     JSONArray actions=result.getJSONArray("actions");
     plan=actions.length()==0?null:new MacroPlan(actions,screenWidth,screenHeight);
+    if(loop!=null){
+     if(plan==null)endLoop();
+     else{
+      JSONObject op=plan.actions.getJSONObject(0);
+      String target=op.optString("target");
+      if(plan.count!=1||!"tap_target".equals(op.optString("type"))||!loopApp.equals(op.optString("expect_package"))
+         ||target.startsWith("id:")||!tapped.add(target))throw new IOException("Expected one new exact same-app target");
+      AccessibilityNodeInfo root=getRootInActiveWindow();
+      JSONArray fresh=new JSONArray();tree(root,fresh,0);
+      if(root==null||!loopApp.contentEquals(root.getPackageName())||!fresh.toString().equals(loopNodes))
+       throw new IOException("Screen changed during computation");
+      AccessibilityNodeInfo match=UiTarget.find(root,target,false);
+      if(match.isEditable()||match.getText()==null||!target.contentEquals(match.getText()))throw new IOException("Expected visible label");
+     }
+    }
     JSONObject record=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","completed")
         .put("result",result.get("result")).put("logs",result.getString("logs")).put("macro_actions",actions.length());
     sandboxState=new JSONObject(state.toString());
@@ -463,6 +514,14 @@ public class AgentService extends AccessibilityService {
     log(I18n.text(AgentService.this,"macro_progress",current[0].completed+1,plan.count)+" • "+action.optString("type"));
     beforeInput(action,id,()->{
      if(macro!=current[0])return;
+     if(loop!=null){
+      try{
+       JSONArray nodes=new JSONArray();tree(getRootInActiveWindow(),nodes,0);
+       if(!AutomationSettings.codeEnabled(AgentService.this)||!nodes.toString().equals(loopNodes)){
+        failure.accept("Screen changed before loop tap");return;
+       }
+      }catch(Exception e){failure.accept("Cannot verify loop screen");return;}
+     }
      JSONObject following=plan.actions.optJSONObject(current[0].completed+1);
      if(following!=null&&following.optBoolean("await_new")){
       try{
@@ -501,7 +560,7 @@ public class AgentService extends AccessibilityService {
  }
  void replan(int id,String label,JSONObject result){
   if(!running||generation!=id)return;
-  clearPendingObservation();
+  endLoop();clearPendingObservation();
   remember(result);
   if(floating!=null)floating.reveal();
   message("status",I18n.text(this,label)+result.optString("error"));
@@ -514,7 +573,7 @@ public class AgentService extends AccessibilityService {
   if(pendingObservation!=null){handler.removeCallbacks(pendingObservation);pendingObservation=null;}
  }
  void cancelAutomation(String reason){
-  clearPendingObservation();
+  endLoop();clearPendingObservation();
   if(sandbox!=null){SandboxClient old=sandbox;sandbox=null;old.cancel();try{JSONObject result=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","cancelled").put("error",reason);remember(result);if(!sandboxTrace.isEmpty())archive().artifact(sandboxTrace+".result.json","application/json",result.toString());}catch(JSONException ignored){}sandboxTrace="";}if(macro!=null){MacroExecution old=macro;macro=null;JSONObject result=old.cancel(reason);remember(result);if(!macroTrace.isEmpty())archive().artifact(macroTrace+".execution.json","application/json",result.toString());macroTrace="";}if(floating!=null)floating.reveal();}
  android.accessibilityservice.InputMethod.AccessibilityInputConnection inputConnection()throws Exception{if(Build.VERSION.SDK_INT<33)throw new Exception(I18n.text(this,"input_method_requires_13"));android.accessibilityservice.InputMethod method=getInputMethod();android.accessibilityservice.InputMethod.AccessibilityInputConnection connection=method==null?null:method.getCurrentInputConnection();if(connection==null)throw new Exception(I18n.text(this,"input_connection_missing"));return connection;}
  void global(int a)throws Exception{if(!performGlobalAction(a))throw new Exception("global action rejected");}

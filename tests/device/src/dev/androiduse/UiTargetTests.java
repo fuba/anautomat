@@ -13,10 +13,20 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare,display,liveReact;
- public void onCreate(Bundle state){super.onCreate(state);liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display,liveReact,choice,terra,loop;
+ public void onCreate(Bundle state){super.onCreate(state);loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
+  if(terra||choice){
+   Connections config=Connections.get(host);
+   if(config.apiSelected())throw new AssertionError("ChatGPT required");
+   String original=config.model();
+   try{
+    if(terra)config.chat.selectModel("gpt-6.1-terra");
+    result.putString("stream",liveChoice(host));
+   }finally{if(terra)config.chat.selectModel(original);}
+   finish(status,result);return;
+  }
   if(display){result.putString("stream",liveDisplay(host));finish(status,result);return;}
   EditText[] field={null};TextView[] outcome={null};
   runOnMainSync(()->{LinearLayout layout=new LinearLayout(host);layout.setOrientation(1);layout.setPadding(24,64,24,24);
@@ -51,6 +61,116 @@ public final class UiTargetTests extends Instrumentation {
   throw new AssertionError("No native test UI");
  }
 
+ // Fresh opaque build identifiers are generated only after the previous click.
+ String liveChoice(Activity host)throws Exception{
+  UiAutomation automation=getUiAutomation();
+  DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+  if(planner.api)throw new AssertionError("ChatGPT required");
+  LinearLayout[] panel={null};
+  TimingService[] box={null};
+  TextView[] label={null};
+  long[] clicked={0},shown={0};
+  String[] selected={""};
+  runOnMainSync(()->{
+   box[0]=new TimingService(host,automation);
+   LinearLayout layout=panel[0]=new LinearLayout(host);
+   layout.setOrientation(1);layout.setPadding(24,64,24,24);
+   label[0]=new TextView(host);label[0].setText("Build status");layout.addView(label[0]);
+   for(int j=0;j<4;j++){
+    Button b=new Button(host);b.setAllCaps(false);layout.addView(b);
+    b.setOnClickListener(v->{clicked[0]=SystemClock.uptimeMillis();selected[0]=b.getText().toString();});
+   }
+   host.setContentView(layout);
+  });
+  TimingService service=box[0];
+  waitForIdleSync();
+  long[] samples=new long[5];
+  String log="";
+  try{
+   JSONObject obs=new JSONObject().put("package",host.getPackageName()).put("width",1080).put("height",2400)
+      .put("vision","nodes").put("goal","For each new build, tap the button whose label exactly matches the entire build ID after Latest build: . These open read-only reports. Tap once on each screen.");
+   if(loop)return loopChoice(host,automation,planner,service,panel[0],label[0],obs);
+   obs.put("goal",obs.getString("goal")+" Use tap_target once per model turn.");
+   for(int i=0;i<samples.length;i++){
+    String[] ids=new String[4];
+    for(int j=0;j<ids.length;j++)ids[j]=java.util.UUID.randomUUID().toString().substring(0,8);
+    String expected=ids[ThreadLocalRandom.current().nextInt(4)];
+    String prompt="Latest build: "+expected;
+    runOnMainSync(()->{
+     shown[0]=SystemClock.uptimeMillis();clicked[0]=0;selected[0]="";
+     label[0].setText(prompt);
+     for(int j=0;j<4;j++)((Button)panel[0].getChildAt(j+1)).setText(ids[j]);
+    });
+    AccessibilityNodeInfo root=null;
+    do{
+     root=automation.getRootInActiveWindow();
+     if(root!=null&&host.getPackageName().contentEquals(root.getPackageName())&&UiTarget.lookup(root,prompt,false)!=null&&UiTarget.lookup(root,expected,false)!=null)break;
+     if(SystemClock.uptimeMillis()-shown[0]>2000)throw new AssertionError("Fresh fixture unavailable");
+     SystemClock.sleep(10);
+    }while(true);
+    JSONArray nodes=new JSONArray();service.tree(root,nodes,0);
+    obs.put("nodes",nodes).put("history",new JSONArray(service.history.toString())).put("step",i);
+    service.lastObservation=new JSONObject(obs.toString());
+    long sent=SystemClock.uptimeMillis();
+    JSONObject a=planner.next(obs,(k,v)->{});
+    long planned=SystemClock.uptimeMillis();
+    if(!"tap_target".equals(a.optString("type"))||!expected.equals(a.optString("target"))||!host.getPackageName().equals(a.optString("expect_package")))
+     throw new AssertionError("Unexpected choice at "+i+" type="+a.optString("type"));
+    CountDownLatch done=new CountDownLatch(1);
+    runOnMainSync(()->{service.done=done;service.started=planned;service.execute(a,service.generation);});
+    if(!done.await(4,TimeUnit.SECONDS)||!expected.equals(selected[0]))throw new AssertionError("Click failed");
+    samples[i]=clicked[0]-shown[0];
+    log+="capture="+(sent-shown[0])+" plan="+(planned-sent)+" click="+(clicked[0]-planned)+"\n";
+   }
+   Arrays.sort(samples);
+   return log+"Live choice verified "+planner.model+" ws="+planner.socketTurns+" times="+Arrays.toString(samples)+" median="+samples[2]+" ms\n";
+  }finally{
+   planner.cancel();
+   runOnMainSync(()->{service.running=false;service.isolated.writer.shutdown();service.handler.removeCallbacksAndMessages(null);});
+  }
+ }
+ String loopChoice(Activity host,UiAutomation automation,DirectPlanner planner,TimingService service,LinearLayout panel,TextView label,JSONObject obs)throws Exception{
+  long[] times=new long[5];
+  class Sequence {
+   String expected;int index;long shown;boolean wrong;
+   void update(){
+    String[] ids=new String[4];
+    for(int j=0;j<4;j++){
+     ids[j]=java.util.UUID.randomUUID().toString().substring(0,8);
+     Button b=(Button)panel.getChildAt(j+1);
+     b.setText(ids[j]);
+     b.setOnClickListener(v->{
+      if(index>=5||!expected.contentEquals(b.getText())){wrong=true;return;}
+      times[index++]=SystemClock.uptimeMillis()-shown;
+      if(index<5)update();else label.setText("PASS");
+     });
+    }
+    expected=ids[ThreadLocalRandom.current().nextInt(4)];
+    label.setText("Latest build: "+expected);shown=SystemClock.uptimeMillis();
+   }
+  }
+  Sequence seq=new Sequence();runOnMainSync(seq::update);waitForIdleSync();SystemClock.sleep(100);
+  automation.setOnAccessibilityEventListener(event->{
+   AccessibilityEvent copy=AccessibilityEvent.obtain(event);
+   service.handler.post(()->{try{service.onAccessibilityEvent(copy);}finally{copy.recycle();}});
+  });
+  try{
+   long start=SystemClock.uptimeMillis();
+   AccessibilityNodeInfo root=automation.getRootInActiveWindow();
+   if(root==null||!host.getPackageName().contentEquals(root.getPackageName()))throw new AssertionError("Missing test screen");
+   UiTarget.find(root,"Latest build: "+seq.expected,false);
+   JSONArray nodes=new JSONArray();service.tree(root,nodes,0);
+   obs.put("step",0).put("nodes",nodes).put("history",new JSONArray()).put("goal",obs.getString("goal")+" There are five screens. Each tap reveals a new ID. Use screen_loop for all five steps.");
+   service.lastObservation=new JSONObject(obs.toString());
+   JSONObject a=planner.next(obs,(k,v)->{});
+   long planned=SystemClock.uptimeMillis();
+   if(!"screen_loop".equals(a.optString("type"))||a.optInt("steps")!=5)throw new AssertionError("Unexpected loop strategy "+a.optString("type"));
+   CountDownLatch done=new CountDownLatch(1);
+   runOnMainSync(()->{service.done=done;service.started=start;seq.shown=start;service.execute(a,service.generation);});
+   if(!done.await(25,TimeUnit.SECONDS)||seq.index!=5||seq.wrong||!service.pass)throw new AssertionError("Loop failed after "+seq.index+" taps");
+   return "Live choice verified loop plan="+(planned-start)+" times="+Arrays.toString(times)+" total="+(SystemClock.uptimeMillis()-start)+" ms\n";
+  }finally{automation.setOnAccessibilityEventListener(null);}
+ }
  // Opt-in benchmark. Share only allowlisted labels and a brightness percentage.
  String liveDisplay(Activity host)throws Exception{
   final String clock="com.google.android.deskclock",settings="com.android.settings",label="Display & touch";
@@ -190,6 +310,19 @@ public final class UiTargetTests extends Instrumentation {
     panel.removeViews(panel.getChildCount()-2,2);
    });
    String reaction=react(host,service,observation);
+   if(!live&&!liveReact&&AutomationSettings.codeEnabled(host)){
+    JSONArray tree=new JSONArray();service.tree(automation.getRootInActiveWindow(),tree,0);
+    service.lastObservation=new JSONObject(observation.toString()).put("nodes",tree).put("vision","nodes");
+    for(String source:new String[]{"ui.home()","ui.tap('Verify')\n    ui.tap('Verify')","ui.tap('Verify', app='wrong.app')"}){
+     CountDownLatch refused=new CountDownLatch(1);
+     JSONObject bad=new JSONObject().put("type","screen_loop").put("reason","Test").put("steps",3)
+        .put("code","def main():\n    "+source).put("input",JSONObject.NULL);
+     runOnMainSync(()->{service.done=refused;service.history=new JSONArray();service.execute(bad,service.generation);});
+     if(!refused.await(20,TimeUnit.SECONDS))throw new AssertionError("No loop feedback");
+     JSONObject error=service.history.getJSONObject(service.history.length()-1);
+     if(!"rejected".equals(error.optString("status"))||!error.optString("error").contains("one new exact"))throw new AssertionError("Unsafe loop not rejected");
+    }
+   }
    CountDownLatch cancelled=new CountDownLatch(1);
    JSONObject wait=new JSONObject().put("type","wait").put("reason","Wait");
    runOnMainSync(()->{
@@ -390,6 +523,7 @@ public final class UiTargetTests extends Instrumentation {
    attachBaseContext(host);isolated=new LogArchive(host,"form-benchmark.enc");this.automation=automation;running=true;generation=1;
    try{lastObservation.put("package",host.getPackageName());}catch(JSONException e){throw new AssertionError(e);}
   }
+  @Override void logSource(String code){}
   @Override void log(String text){}
   @Override public AccessibilityNodeInfo getRootInActiveWindow(){return automation.getRootInActiveWindow();}
   @Override void captureImage(JSONObject request,int id){throw new AssertionError("Unexpected screenshot");}

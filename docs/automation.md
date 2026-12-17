@@ -8,6 +8,18 @@ At run start and resume the planner starts connecting while Android dismisses th
 
 With an OpenAI API key, Settings → API speed can request [Fast](https://developers.openai.com/api/docs/guides/fast-mode/) or, for supported model IDs, [Ultrafast](https://developers.openai.com/api/docs/guides/ultrafast-mode/). Both can increase the cost of every model call. The default omits the service tier and leaves the choice to the project. Changing the model or replacing the key clears the choice. ChatGPT sign-in does not request a paid API tier. Availability, latency and actual processing depend on the provider and account.
 
+## Repeated screen decisions
+
+For repeated read-only choices under a known rule, `screen_loop` takes the same Starlark code and input as `run_code` plus a step count from 2 to 16. The host runs a fresh isolated invocation on each changed screen. The script may queue one same-package tap on a unique visible text label or return without actions to hand control back. The service rejects repeated labels, coordinate actions, multiple taps and app changes. It checks the tree again before dispatch. Screens requiring vision, visible passwords, unchanged screens and cancellation end the loop. Each invocation counts toward the configured step budget. State is shared within the run. A text label alone cannot establish the consequences of a tap. Use this only for user-authorized read-only navigation.
+
+The dedicated AndroidUse_Test emulator supports three opt-in benchmarks that consume ChatGPT usage. Each trial generates four random build IDs and asks the agent to tap the latest one. The next set of IDs is generated after the previous click. Run `./scripts/test-device.ps1` with:
+
+* `-LiveChoice` for a separate model request per choice.
+* `-LiveTerra` to temporarily select GPT-6.1 Terra for that test and restore the previous selection. The planner requests [reasoning effort none](https://developers.openai.com/api/docs/models/gpt-6.1-terra) for Terra.
+* `-LiveLoop` to ask for a five-step Starlark loop with code execution enabled.
+
+On 2026-12-17 individual screen-to-click medians over five choices were 2.356 and 2.771 seconds for GPT-6.3 Astra and 2.116 seconds for GPT-6.1 Terra. The two Astra loop trials took 9.585 and 7.515 seconds overall, including 8.502 and 6.416 seconds of planning. Subsequent choices took 196–232 ms from label change to click. Both loops selected all five IDs correctly. Measurements exclude a final model review. The loop test explicitly requests the strategy and uses synthetic accessible controls.
+
 ## Conditional navigation
 
 For a known set of read-only outcomes the planner can issue a single `react` action with one to eight `cases`. Each case specifies exact visible text in `when` and a fixed tap selector in `target`. A matching label may already be visible. Otherwise the device listens for accessibility events for up to five seconds, checking every 100 ms if events are missed. The service checks the package, the unique condition and the tap target again before dispatch. An ambiguous condition, visible password field, missing target or package change ends the batch. An editable field cannot select a branch. The macro result records selected branches and the completed count separately.

@@ -135,6 +135,7 @@ final class PlannerAction {
   if(code){
    variants.put(action("read_code").put("run",field("string")).put("step",field("integer")));
    other.add("list_macros");
+   variants.put(action("screen_loop").put("code",field("string")).put("input",nullable("string")).put("steps",field("integer").put("minimum",2).put("maximum",16)));
    variants.put(action("run_code").put("code",field("string")).put("input",nullable("string")));
    variants.put(action("read_macro").put("name",field("string")));
    variants.put(action("save_macro").put("name",field("string")).put("code",field("string")));

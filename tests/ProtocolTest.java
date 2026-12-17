@@ -136,6 +136,9 @@ public final class ProtocolTest {
    reject(()->Protocol.validateAction(open.put("package","evil"),900,1600));
   }
   reject(()->Protocol.validateAction(new JSONObject("{type:'open_screen',reason:'View',screen:'android.intent.action.VIEW'}"),900,1600));
+  JSONObject loop=new JSONObject("{type:'screen_loop',reason:'Read',code:'pass',input:null,steps:5}");
+  check(Protocol.validateAction(loop,900,1600)==loop);
+  for(Object bad:new Object[]{0,1,17,2.5,"4"})reject(()->Protocol.validateAction(loop.put("steps",bad),900,1600));
   JSONObject form=new JSONObject("{type:'form',reason:'Fill',fields:[{target:'Name',text:'Ada'},{target:'City',text:'Tokyo'}],tap:'Verify'}");
   JSONObject envelopeForm=new JSONObject().put("action",form);
   JSONObject expanded=PlannerAction.decode(envelopeForm.toString(),observation);
