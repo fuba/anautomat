@@ -10,6 +10,8 @@ For a unique label or resource ID, the planner can use `fill` or `tap_target` di
 
 For predictable read-only menus, `{"type":"navigate","path":["Browse","Details"],"reason":"Open details"}` binds two to six distinct tap targets to the current package. Before a tap the next target must be absent. Accessibility changes wake the wait for that target, with an 80 ms polling fallback and a 1,800 ms timeout. Each tap still requires a fresh unique match. A package mismatch, timeout or ambiguous target stops the batch. The planner must avoid this action for confirmations, changes and permissions. The device cannot infer the meaning of a button from its label. A fresh observation goes back to the model for verification.
 
+The planner can request `open_screen` with one of 14 fixed destinations. These open Settings pages (display, sound, Wi-Fi, Bluetooth, storage, date and time, language, battery saver, apps, notifications, device information or location) or Clock views (alarms or timers). The host resolves an exported system activity and supplies no model-controlled intent, extras or URI. Availability depends on the device. A failed launch returns to the planner. The action cannot be nested in a macro.
+
 After an operation completes, the service waits for relevant accessibility changes to settle. Timing starts at dispatch so changes during a gesture count, but observation always waits for the completion callback. The minimum and timeout below run from completion. Each relevant event restarts the quiet period up to the timeout.
 
 | Operation | Minimum | Quiet period | Timeout without a stable change |
@@ -18,6 +20,8 @@ After an operation completes, the service waits for relevant accessibility chang
 | Tap, long press, Enter | 100 ms | 80 ms | 1,000 ms |
 | Swipe | 100 ms | 100 ms | 600 ms |
 | Launch, system navigation | 220 ms | 120 ms | 1,000 ms |
+
+After an app launch, if the target is still absent when settling ends, the service checks the foreground at 60 ms intervals until the target appears or 1.6 seconds from launch completion have elapsed.
 
 An explicit standalone `wait` takes one second. Macro delays always run in full. The last operation's settling time overlaps its delay, with at most 300 ms of additional settling after the batch. Slow pages can still require another wait. Image capture may take longer to hide the overlay and respect Android's screenshot rate limit.
 
@@ -41,6 +45,10 @@ For an explicit goal clause such as “Finish when PASS is visible.” the plann
 Use `./scripts/test-device.ps1 -LiveForm` on a dedicated, signed-in ChatGPT test emulator. `-CompareTransport` requires model verification and runs the same fixture over WebSocket followed by HTTPS. It also compares a requested navigation batch with individual tap requests on a synthetic menu that reveals Details 250 ms after Browse. Both options consume ChatGPT usage. The harness sends synthetic fixtures without the user's workspace, and checks the resulting field value and PASS label independently.
 
 On 2026-12-17 one paired menu test with gpt-6.3-astra took 6.122 seconds for navigate (two model calls) and 9.874 seconds for individual taps (three calls), including model verification over WebSocket. Each prompt explicitly requested its strategy. This measures the strategies on one fixture, not automatic selection or general device speed.
+
+Run `./scripts/test-device.ps1 -LiveDisplay` only on the English AndroidUse_Test emulator with ChatGPT signed in. This resets the Settings task and starts Clock before timing. The planner chooses how to reach Display & touch and reports the brightness. The harness limits the shared data to selected labels, bounds, a percentage, two app identities and test history. It verifies the answer against the observed percentage and permits only navigation to the requested screen. This consumes ChatGPT usage.
+
+On 2026-12-17 the earlier launch and tap path took 8.690 seconds in one trial (three calls). The direct path took 6.571, 5.828 and 6.186 seconds (two calls each), including model verification. The earlier harness re-read the tree after settling. The final harness uses the service's captured tree. This small sample excludes app setup, real workspace context and screenshot processing.
 
 Four paired runs with gpt-6.3-astra took 5.212, 5.602, 6.040 and 6.809 seconds via WebSocket and 6.562, 7.451, 5.441 and 6.266 seconds via HTTPS. Each transport won twice. The samples include two model calls and native execution. They exclude cold app startup, screenshots, the floating menu and unrelated applications. The fixed order, small sample and variable network latency limit the comparison.
 

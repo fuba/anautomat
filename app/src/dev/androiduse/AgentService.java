@@ -4,6 +4,8 @@ import android.accessibilityservice.*;
 import android.view.accessibility.*;
 import android.view.*;
 import android.os.*;
+import android.provider.Settings;
+import android.provider.AlarmClock;
 import android.content.*;
 import android.graphics.*;
 import android.util.Base64;
@@ -61,6 +63,15 @@ public class AgentService extends AccessibilityService {
   }
   public void run(){
    if(this!=pendingObservation||!running||generation!=id)return;
+   long now=SystemClock.uptimeMillis();
+   if(settle.waitingForApp("",now)){
+    AccessibilityNodeInfo root=getRootInActiveWindow();
+    if(settle.waitingForApp(root==null?"":String.valueOf(root.getPackageName()),now)){
+     scheduled=now+60;
+     handler.postAtTime(this,scheduled);
+     return;
+    }
+   }
    pendingObservation=null;
    observe(id);
   }
@@ -281,7 +292,7 @@ public class AgentService extends AccessibilityService {
  void execute(JSONObject a,int id){
   if(!running||id!=generation)return;
   String type=a.optString("type");
-  if((!MacroPlan.TYPES.contains(type)&&!type.equals("macro"))||type.equals("wait")){executeNow(a,id);return;}
+  if((!MacroPlan.TYPES.contains(type)&&!type.equals("macro")&&!type.equals("open_screen"))||type.equals("wait")){executeNow(a,id);return;}
   beforeInput(a,id,()->executeNow(a,id));
  }
  void beforeInput(JSONObject action,int id,Runnable task){
@@ -320,12 +331,48 @@ public class AgentService extends AccessibilityService {
    finishMarker=a.optString("finish_when",null);
    finishPackage=lastObservation.optString("package");
    if(type.equals("macro")){runMacro(new MacroPlan(a.getJSONArray("actions"),screenWidth,screenHeight),id);return;}
+   if(type.equals("open_screen")){
+    try{
+     Intent intent=systemScreen(a.getString("screen"));
+     pendingObservation=new PendingObservation(new JSONObject().put("type","launch").put("package",intent.getPackage()),id);
+     startActivity(intent);
+     pendingObservation.completed();
+    }catch(Exception unavailable){replan(id,"action_failed",failure(type,"failed","System screen unavailable. Use normal navigation."));}
+    return;
+   }
    pendingObservation=new PendingObservation(a,id);
    performPrimitive(a,id,pendingObservation::completed,error->replan(id,"action_failed",failure(type,"failed",error)));
   }catch(Exception e){
    if("macro".equals(a.optString("type")))replan(id,"macro_failed",failure("macro","rejected",e.getMessage()));
    else automationFailed(I18n.text(this,"action_failed")+e.getMessage(),id);
   }
+ }
+ // No model-supplied intent strings, extras, data, components or flags.
+ Intent systemScreen(String screen)throws IOException{
+  String action;
+  switch(screen){
+   case "display":action=Settings.ACTION_DISPLAY_SETTINGS;break;
+   case "sound":action=Settings.ACTION_SOUND_SETTINGS;break;
+   case "wifi":action=Settings.ACTION_WIFI_SETTINGS;break;
+   case "bluetooth":action=Settings.ACTION_BLUETOOTH_SETTINGS;break;
+   case "storage":action=Settings.ACTION_INTERNAL_STORAGE_SETTINGS;break;
+   case "date_time":action=Settings.ACTION_DATE_SETTINGS;break;
+   case "language":action=Settings.ACTION_LOCALE_SETTINGS;break;
+   case "battery_saver":action=Settings.ACTION_BATTERY_SAVER_SETTINGS;break;
+   case "apps":action=Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS;break;
+   case "notifications":action=Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS;break;
+   case "device_info":action=Settings.ACTION_DEVICE_INFO_SETTINGS;break;
+   case "location":action=Settings.ACTION_LOCATION_SOURCE_SETTINGS;break;
+   case "alarms":action=AlarmClock.ACTION_SHOW_ALARMS;break;
+   case "timers":action=AlarmClock.ACTION_SHOW_TIMERS;break;
+   default:throw new IOException("Unknown screen");
+  }
+  Intent intent=new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  android.content.pm.ResolveInfo handler=getPackageManager().resolveActivity(intent,
+      android.content.pm.PackageManager.MATCH_DEFAULT_ONLY|android.content.pm.PackageManager.MATCH_SYSTEM_ONLY);
+  if(handler==null||handler.activityInfo==null||!handler.activityInfo.exported||"android".equals(handler.activityInfo.packageName)
+     ||(handler.activityInfo.applicationInfo.flags&android.content.pm.ApplicationInfo.FLAG_SYSTEM)==0)throw new IOException("No system handler");
+  return intent.setPackage(handler.activityInfo.packageName).setClassName(handler.activityInfo.packageName,handler.activityInfo.name);
  }
  void performPrimitive(JSONObject a,int id,Runnable success,java.util.function.Consumer<String> failure){
   if(!running||id!=generation)return;

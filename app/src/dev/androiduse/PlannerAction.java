@@ -135,6 +135,7 @@ final class PlannerAction {
   }
   variants.put(action(other.toArray(new String[0])));
   variants.put(action("ask_user").put("text",field("string")));
+  variants.put(action("open_screen").put("screen",field("string").put("enum",new JSONArray(Protocol.SCREENS))));
   variants.put(action("navigate").put("path",field("array").put("items",field("string")).put("minItems",2).put("maxItems",6)));
   variants.put(action("form").put("fields",field("array").put("minItems",1).put("maxItems",MacroPlan.MAX_ACTIONS)
       .put("items",strict(new JSONObject().put("target",field("string")).put("text",field("string")))))

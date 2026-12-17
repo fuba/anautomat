@@ -83,8 +83,15 @@ public final class Protocol {
    return text.toString();
   }
  }
+ static final java.util.List<String> SCREENS=java.util.Collections.unmodifiableList(Arrays.asList(
+   "display","sound","wifi","bluetooth","storage","date_time","language","battery_saver","apps","notifications","device_info","location","alarms","timers"));
  public static JSONObject validateAction(JSONObject action,int width,int height)throws Exception{
   String tool=action.getString("type");
+  if(tool.equals("open_screen")){
+   if(action.length()!=3||!(action.get("reason") instanceof String)||!(action.get("screen") instanceof String)
+      ||!SCREENS.contains(action.getString("screen")))throw new IOException("Invalid system screen");
+   return action;
+  }
   if(WorkspacePolicy.lookup(tool)){WorkspacePolicy.validateLookup(action);return action;}
   if(tool.equals("show_overlay")){new OverlayPlan(action,width,height);return action;}
   if(tool.equals("ask_user")||tool.equals("inspect_screen")){

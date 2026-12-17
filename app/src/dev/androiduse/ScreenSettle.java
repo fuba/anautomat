@@ -36,6 +36,10 @@ final class ScreenSettle {
  void finish(long now){finished=now;deadline=now+timeout;}
  void limit(long latest){deadline=Math.min(deadline,latest);}
 
+ boolean waitingForApp(String foreground,long now){
+  return launch&&finished>=0&&now<finished+1600&&!target.equals(foreground);
+ }
+
  long due(){
   if(finished<0)return -1;
   if(changed<0)return deadline;

@@ -13,10 +13,11 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean live,compare;
- public void onCreate(Bundle state){super.onCreate(state);compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean live,compare,display;
+ public void onCreate(Bundle state){super.onCreate(state);display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
+  if(display){result.putString("stream",liveDisplay(host));finish(status,result);return;}
   EditText[] field={null};TextView[] outcome={null};
   runOnMainSync(()->{LinearLayout layout=new LinearLayout(host);layout.setOrientation(1);layout.setPadding(24,64,24,24);
    field[0]=new EditText(host);field[0].setHint("Result");field[0].setId(android.R.id.edit);layout.addView(field[0]);
@@ -48,6 +49,78 @@ public final class UiTargetTests extends Instrumentation {
    SystemClock.sleep(50);
   }while(SystemClock.uptimeMillis()<deadline);
   throw new AssertionError("No native test UI");
+ }
+
+ // Opt-in benchmark. Share only allowlisted labels and a brightness percentage.
+ String liveDisplay(Activity host)throws Exception{
+  final String clock="com.google.android.deskclock",settings="com.android.settings",label="Display & touch";
+  DirectPlanner planner=new DirectPlanner(host,new UsageMeter());
+  if(planner.api)throw new AssertionError("Requires ChatGPT");
+  UiAutomation automation=getUiAutomation();
+  TimingService[] box=new TimingService[1];
+  runOnMainSync(()->box[0]=new TimingService(host,automation));
+  TimingService service=box[0];
+  automation.setOnAccessibilityEventListener(event->{
+   AccessibilityEvent copy=AccessibilityEvent.obtain(event);
+   service.handler.post(()->{try{service.onAccessibilityEvent(copy);}finally{copy.recycle();}});
+  });
+  try{
+   host.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+   SystemClock.sleep(900);
+   host.startActivity(host.getPackageManager().getLaunchIntentForPackage(clock));
+   SystemClock.sleep(1100);
+   JSONObject obs=new JSONObject().put("goal","Open Settings, go to Display & touch and report the current brightness percentage. Do not change anything.")
+     .put("apps",new JSONArray().put(new JSONObject().put("package",settings).put("label","Settings"))
+       .put(new JSONObject().put("package",clock).put("label","Clock")))
+     .put("vision","nodes").put("width",1080).put("height",2400);
+   long start=SystemClock.uptimeMillis();
+   int stage=0;
+   String log="";
+   for(int i=0;i<4;i++){
+    AccessibilityNodeInfo root=stage==0?automation.getRootInActiveWindow():null;
+    String pkg=stage==0?clock:settings;
+    JSONArray all=service.captured,nodes=new JSONArray();
+    if(stage==0){
+     if(root==null||!pkg.contentEquals(root.getPackageName()))throw new AssertionError("Clock unavailable");
+     all=new JSONArray();service.tree(root,all,0);
+    }else if(!pkg.equals(service.foreground))throw new AssertionError("Unexpected foreground at "+stage);
+    String percent="";
+    for(int n=0;n<all.length();n++){
+     JSONObject node=all.getJSONObject(n);
+     String text=node.optString("text");
+     if(text.matches("[0-9]{1,3}%")&&stage==2)percent=text;
+     else if(!java.util.Arrays.asList("World Clock","Timers","Stopwatch","Settings",label,"Brightness","Brightness level","Appearance","Screen timeout").contains(text))continue;
+     nodes.put(new JSONObject().put("text",text).put("bounds",node.optString("bounds")).put("clickable",node.optBoolean("clickable")));
+    }
+    if(stage==1&&!nodes.toString().contains(label))throw new AssertionError("Missing display item");
+    if(stage==2&&(percent.isEmpty()||!nodes.toString().contains("Brightness level")))throw new AssertionError("Missing brightness");
+    obs.put("step",i).put("history",new JSONArray(service.history.toString())).put("package",pkg).put("nodes",nodes);
+    service.lastObservation=new JSONObject(obs.toString());
+    long sent=SystemClock.uptimeMillis();
+    JSONObject a=planner.next(obs,(k,v)->{});
+    String type=a.getString("type");
+    long planned=SystemClock.uptimeMillis();
+    log+=type+" plan="+(planned-sent);
+    if(stage==2){
+     if(!type.equals("done")||!a.optString("reason").contains(percent))throw new AssertionError("Unverified answer "+type);
+     return log+"\nLive display verified calls="+(i+1)+" total="+(planned-start)+" ms\n";
+    }
+    JSONArray actions=type.equals("macro")?a.getJSONArray("actions"):new JSONArray().put(a);
+    for(int j=0;j<actions.length();j++){
+     JSONObject op=actions.getJSONObject(j);
+     if(stage==0&&"open_screen".equals(op.optString("type"))&&"display".equals(op.optString("screen"))
+        &&settings.equals(service.systemScreen("display").getPackage()))stage=2;
+     else if(stage==0&&"launch".equals(op.optString("type"))&&settings.equals(op.optString("package")))stage++;
+     else if(stage==1&&"tap_target".equals(op.optString("type"))&&label.equals(op.optString("target"))&&settings.equals(op.optString("expect_package")))stage++;
+     else throw new AssertionError("Unexpected action "+op.optString("type"));
+    }
+    CountDownLatch done=new CountDownLatch(1);
+    runOnMainSync(()->{service.done=done;service.started=planned;service.execute(a,service.generation);});
+    if(!done.await(6,TimeUnit.SECONDS))throw new AssertionError("Display timeout");
+    log+=" device="+(SystemClock.uptimeMillis()-planned)+"\n";
+   }
+   throw new AssertionError("Incomplete");
+  }finally{planner.cancel();automation.setOnAccessibilityEventListener(null);}
  }
 
  // Clock the actual action -> fresh accessibility tree path, without network or a floating menu.
@@ -230,7 +303,7 @@ public final class UiTargetTests extends Instrumentation {
   final UiAutomation automation;
   CountDownLatch done;
   long started,elapsed;
-  String observed;boolean pass,local;JSONArray captured;
+  String observed,foreground;boolean pass,local;JSONArray captured;
   @Override public void stopGoal(String reason){
    super.stopGoal(reason);
    if(reason.equals(I18n.text(this,"completed_prefix")+"PASS")){
@@ -252,7 +325,7 @@ public final class UiTargetTests extends Instrumentation {
   @Override void captureImage(JSONObject request,int id){throw new AssertionError("Unexpected screenshot");}
   @Override void submitObservation(JSONObject request,int id,String vision){
    elapsed=SystemClock.uptimeMillis()-started;
-   observed="";pass=false;
+   foreground=request.optString("package");observed="";pass=false;
    JSONArray nodes=captured=request.optJSONArray("nodes");
    for(int i=0;i<nodes.length();i++){
     JSONObject node=nodes.optJSONObject(i);

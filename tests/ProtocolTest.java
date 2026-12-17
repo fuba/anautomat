@@ -77,6 +77,10 @@ public final class ProtocolTest {
   ScreenSettle text=new ScreenSettle("text","app",0);
   text.finish(10);
   check(text.due()==360&&text.change(20,30,"app",false)&&text.due()==75);
+  ScreenSettle opening=new ScreenSettle("launch","settings",100);
+  opening.finish(150);
+  check(opening.waitingForApp("clock",650)&&opening.waitingForApp("",1000));
+  check(!opening.waitingForApp("settings",500)&&!opening.waitingForApp("clock",1750));
   ScreenSettle last=new ScreenSettle("tap_target","app",100);
   last.finish(110);
   last.limit(510);
@@ -125,6 +129,13 @@ public final class ProtocolTest {
   try{PlannerAction.decode(envelope.toString(),observation);throw new AssertionError("Invalid delay accepted");}
   catch(PlannerAction.Rejected e){check(e.tool.equals("macro")&&e.getMessage().contains("delay_ms"));}
   check(PlannerAction.decode(fill,observation).getString("expect_package").equals("app.test"));
+  for(String screen:Protocol.SCREENS){
+   JSONObject open=new JSONObject().put("type","open_screen").put("reason","View").put("screen",screen);
+   check(Protocol.validateAction(open,900,1600)==open);
+   reject(()->new MacroPlan(new JSONArray().put(open),900,1600));
+   reject(()->Protocol.validateAction(open.put("package","evil"),900,1600));
+  }
+  reject(()->Protocol.validateAction(new JSONObject("{type:'open_screen',reason:'View',screen:'android.intent.action.VIEW'}"),900,1600));
   JSONObject form=new JSONObject("{type:'form',reason:'Fill',fields:[{target:'Name',text:'Ada'},{target:'City',text:'Tokyo'}],tap:'Verify'}");
   JSONObject envelopeForm=new JSONObject().put("action",form);
   JSONObject expanded=PlannerAction.decode(envelopeForm.toString(),observation);
