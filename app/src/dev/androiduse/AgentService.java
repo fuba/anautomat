@@ -18,7 +18,7 @@ public class AgentService extends AccessibilityService {
  SandboxClient sandbox;MacroExecution macro;String sandboxTrace="",macroTrace="";JSONObject sandboxState=new JSONObject(),lastObservation=new JSONObject();int screenWidth,screenHeight;
  Handler handler=new Handler(); volatile boolean running=false;boolean paused=false,limitReached=false; final StepBudget budget=new StepBudget();final InferenceRetry retries=new InferenceRetry(); volatile int generation=0;int step=0; String goal=""; JSONArray history=new JSONArray(); FloatingMenu floating; UsageMeter meter=new UsageMeter(); DirectPlanner planner;
  protected void onServiceConnected(){tickerState.update(liveText,android.os.SystemClock.uptimeMillis(),false);instance=this;status=I18n.text(AgentService.this,"accessibility_connected");if(floating==null)floating=new FloatingMenu(this);}
- public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(concealed)floating.conceal();}
+ public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,reading=floating.reading(),concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(reading)floating.showLog(true);if(concealed)floating.conceal();}
  WebOverlay web;
  void closeWeb(){if(web!=null)web.close();}
  PendingObservation pendingObservation;

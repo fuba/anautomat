@@ -197,6 +197,8 @@
  <string name="no_runs">実行履歴はありません</string>
  <string name="newer_runs">新しい履歴</string>
  <string name="older_runs">古い履歴</string>
+ <string name="latest_log">最新のログへ</string>
+ <string name="close_menu">メニューを閉じる</string>
  <string name="run_log">実行ログ</string>
  <string name="next_page">次のページ</string>
  <string name="settings">設定</string>

@@ -37,14 +37,14 @@ final class LogArchive {
   Uri group=root.directory(root.root,"workspaces");
   return new WorkspaceFiles(context.getContentResolver(),selected,root.directory(group,space));
  }
- volatile long runsRevision;
+ volatile long runsRevision,logRevision;
  String begin(String goal){return begin(goal,WorkspaceBook.get(context));}
  String begin(String goal,WorkspaceBook book){
   String id=java.util.UUID.randomUUID().toString().replace("-","");
   String job=book.name(true),jobId=book.jobId();
   String filename=LogFormat.filename(goal,new java.util.Date());
   writer.execute(()->{
-   if(journal!=null)try{journal.begin(id,jobId,job,goal);journalFailed=false;runsRevision++;}catch(Exception e){journalFailed=true;}
+   if(journal!=null)try{journal.begin(id,jobId,job,goal);journalFailed=false;runsRevision++;logRevision++;}catch(Exception e){journalFailed=true;}
    name=filename;run=runName(filename);exportFailed=false;document="";documentTree="";content.setLength(0);persist();});
   return id;
  }
@@ -53,7 +53,7 @@ final class LogArchive {
   writer.execute(()->{try{journal.chat(id,event);}catch(Exception e){journalFailed=true;}});
  }
  void append(String line){writer.execute(()->{if(name.isEmpty())return;content.append(line).append('\n');
-  if(journal!=null)try{journal.log(content);}catch(Exception e){journalFailed=true;}
+  if(journal!=null)try{journal.log(content);logRevision++;}catch(Exception e){journalFailed=true;}
   persist();export();});}
  void select(Uri tree,String label){writer.execute(()->{exportFailed=false;status="";});context.getSharedPreferences("log-export",0).edit().putString("tree",tree.toString()).putString("label",label).apply();saveCurrent();}
  void saveCurrent(){String fallback=RunLog.get(context).text();writer.execute(()->{if(name.isEmpty()&&!fallback.isEmpty()){name=LogFormat.filename(I18n.text(context,"log_history"),new java.util.Date());run=runName(name);content.append(fallback);persist();}try{if(!folder().isEmpty())files(folder()).initialize();}catch(Exception e){exportFailed=true;status=I18n.text(context,"export_failed");}export();});}

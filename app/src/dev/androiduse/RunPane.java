@@ -20,7 +20,7 @@ final class RunPane extends LinearLayout {
  JSONArray events=new JSONArray();
  long started;
  int epoch,shown=-1;
- boolean viewing,compact;
+ boolean viewing,compact,scrolling;
  RunPane(MainActivity host){
   super(host);a=host;setOrientation(VERTICAL);setBackgroundColor(Ui.SURFACE);
   controls=a.goalControls;
@@ -39,7 +39,11 @@ final class RunPane extends LinearLayout {
   body.addView(empty,new LayoutParams(-1,0,1));
   chat=new ListView(a);chat.setDivider(null);chat.setSelector(android.R.color.transparent);
   chat.setPadding(dp(18),dp(12),dp(18),dp(10));chat.setClipToPadding(false);
-  chat.setAdapter(messages);chat.setTranscriptMode(ListView.TRANSCRIPT_MODE_NORMAL);
+  chat.setAdapter(messages);
+  chat.setOnScrollListener(new AbsListView.OnScrollListener(){
+   public void onScrollStateChanged(AbsListView view,int state){scrolling=state!=SCROLL_STATE_IDLE;}
+   public void onScroll(AbsListView view,int first,int visible,int count){}
+  });
   body.addView(chat,new LayoutParams(-1,0,1));
   footer=Ui.column(a);footer.setPadding(dp(14),dp(4),dp(14),dp(10));
   activity=Ui.text(a,"",13,Ui.MUTED,false);activity.setMaxLines(2);activity.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -145,9 +149,9 @@ final class RunPane extends LinearLayout {
   details.setVisibility(has?VISIBLE:GONE);
   chat.setVisibility(has?VISIBLE:GONE);empty.setVisibility(has?GONE:VISIBLE);
   if(has&&shown!=events.length()){
-   boolean tail=shown<0||chat.getLastVisiblePosition()>=messages.getCount()-2;
+   boolean tail=shown<0||(!scrolling&&!chat.canScrollList(1));
    shown=events.length();messages.notifyDataSetChanged();
-   if(!viewing&&(tail||service!=null&&service.pending!=null))chat.setSelection(Math.max(0,messages.getCount()-1));
+   if(!viewing&&tail)chat.setSelection(Math.max(0,messages.getCount()-1));
   }
   Connections config=Connections.get(a);
   boolean needs=service==null||!config.connected()||config.model().isEmpty();

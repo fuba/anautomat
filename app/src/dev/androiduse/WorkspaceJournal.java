@@ -67,6 +67,10 @@ final class WorkspaceJournal {
   while(offset<list.length()&&items.length()<size)items.put(list.getJSONObject(list.length()-1-offset++));
   return new JSONObject().put("items",items).put("next_offset",offset<list.length()?offset:JSONObject.NULL);
  }
+ String logText(String id)throws Exception{
+  if(current!=null&&id.equals(current.optString("run")))return current.optString("log");
+  return record(id).optString("log");
+ }
  JSONObject record(String id)throws Exception{
   JSONArray list=entries();
   for(int i=list.length()-1;i>=0;i--)if(id.equals(list.getJSONObject(i).getString("run"))){

@@ -65,6 +65,7 @@ public final class DeviceTests extends Instrumentation {
   verifyApiMode();
   verifyOverlay();
   android.app.Activity activity=startActivitySync(new android.content.Intent(getTargetContext(),MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+  verifyLogScroll(activity);
   runOnMainSync(()->{
    String saved=GoalSettings.goal(getTargetContext());android.widget.LinearLayout holder=new android.widget.LinearLayout(activity);
    try{
@@ -129,8 +130,49 @@ public final class DeviceTests extends Instrumentation {
   runOnMainSync(()->{RetryService service=retryService[0];try{if(service.observations!=1||retryService[1].observations!=0)throw new AssertionError("Cancelled retry replayed after pause or resume");}finally{service.running=false;service.handler.removeCallbacksAndMessages(null);if(service.planner!=null)service.planner.cancel();retryService[1].handler.removeCallbacksAndMessages(null);}});
   WorkspaceDeviceTests.journal(this);
   WorkspaceDeviceTests.run(getTargetContext());
-  result.putString("stream","PASS: Android Keystore encryption, API model isolation and request modes, compact sidebar swipes, wide split, settings, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and unlimited steps with optional limits; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; encrypted workspace memory, serialized chat, clarification and private reply isolation, restart, isolated run log and source retrieval, SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
+  result.putString("stream","PASS: Android Keystore encryption, log scroll anchoring and follow, API model isolation and request modes, compact sidebar swipes, wide split, settings, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and unlimited steps with optional limits; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; encrypted workspace memory, serialized chat, clarification and private reply isolation, restart, isolated run log and source retrieval, SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
  }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(1,result);}finally{store.clear();}}
+ void verifyLogScroll(android.app.Activity activity)throws Exception{
+  RunLogView[] view=new RunLogView[1];android.widget.ImageButton[] jump=new android.widget.ImageButton[1];
+  String text="Line with some wrapping text for scrolling checks\n".repeat(120);
+  try{
+   runOnMainSync(()->{
+    jump[0]=new android.widget.ImageButton(activity);
+    view[0]=new RunLogView(activity,jump[0]);
+    activity.addContentView(view[0],new android.view.ViewGroup.LayoutParams(Ui.dp(activity,270),Ui.dp(activity,240)));
+    view[0].show(text,true);
+   });
+   waitForIdleSync();
+   runOnMainSync(()->{
+    if(view[0].canScrollList(1)||!view[0].canScrollList(-1))throw new AssertionError("Log did not start at latest");
+    view[0].show(text+"new\n",false);
+   });
+   waitForIdleSync();
+   runOnMainSync(()->{
+    if(view[0].canScrollList(1))throw new AssertionError("Log did not follow");
+    view[0].setSelectionFromTop(45,-12);
+   });
+   waitForIdleSync();
+   runOnMainSync(()->view[0].show(text+"new\n"+"large final entry ".repeat(250),false));
+   waitForIdleSync();
+   runOnMainSync(()->{
+    if(view[0].getFirstVisiblePosition()!=45||view[0].getChildAt(0).getTop()!=view[0].getListPaddingTop()-12
+       ||jump[0].getVisibility()!=android.view.View.VISIBLE)throw new AssertionError("New log moved the reader");
+    jump[0].performClick();
+   });
+   waitForIdleSync();
+   runOnMainSync(()->{
+    if(view[0].canScrollList(1))throw new AssertionError("Cannot reach end of long log");
+    view[0].show("Only this job",true);
+   });
+   waitForIdleSync();
+   runOnMainSync(()->{
+    if(!"Only this job".equals(view[0].getItemAtPosition(0))||view[0].canScrollList(-1))throw new AssertionError("Stale log");
+   });
+  }finally{
+   runOnMainSync(()->{if(view[0]!=null&&view[0].getParent()!=null)((android.view.ViewGroup)view[0].getParent()).removeView(view[0]);});
+  }
+ }
  void verifyOverlay()throws Exception{
   JSONObject page=new JSONObject().put("type","show_overlay").put("reason","Test").put("mode","interactive").put("package","dev.androiduse.tests")
     .put("html","<a href=\"anautomat:1\">Go</a>").put("actions",new org.json.JSONArray().put(new JSONObject().put("type","tap").put("x",10).put("y",20).put("reason","Go")));

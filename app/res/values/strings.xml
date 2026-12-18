@@ -197,6 +197,8 @@
  <string name="no_runs">No runs yet</string>
  <string name="newer_runs">Newer runs</string>
  <string name="older_runs">Older runs</string>
+ <string name="latest_log">Jump to latest</string>
+ <string name="close_menu">Close menu</string>
  <string name="run_log">Run log</string>
  <string name="next_page">Next page</string>
  <string name="settings">Settings</string>
