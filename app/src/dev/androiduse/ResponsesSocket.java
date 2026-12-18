@@ -33,7 +33,7 @@ final class ResponsesSocket extends WebSocketClient {
     JSONArray added=new JSONArray();
     for(int i=start;i<now.length();i++)added.put(now.get(i));
     delta.put("history",added);
-   }else if(!key.equals("apps")&&!key.equals("workspace")||!value.toString().equals(prior.optString(key))){
+   }else if(!key.equals("apps")&&!key.equals("workspace")&&!key.equals("follow_ups")||!value.toString().equals(prior.optString(key))){
     delta.put(key,value);
    }
   }

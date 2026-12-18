@@ -206,7 +206,7 @@ final class RunPane extends LinearLayout {
   public View getView(int i,View recycled,ViewGroup parent){
    JSONObject event=getItem(i);
    String kind=i==0?"user":event.optString("kind"),value=i==0?runGoal:event.optString("text");
-   boolean user=kind.equals("user")||kind.equals("private");
+   boolean user=kind.equals("user")||kind.equals("instruction")||kind.equals("private");
    LinearLayout row=new LinearLayout(a);row.setGravity(user?Gravity.END:Gravity.START);row.setPadding(0,dp(6),0,dp(6));
    boolean action=kind.equals("action")||kind.equals("status");
    if(!user){

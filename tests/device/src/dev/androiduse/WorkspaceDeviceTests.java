@@ -50,10 +50,29 @@ final class WorkspaceDeviceTests {
     a.ask("Which format?");a.pending.draft="CSV";a.answer(a.pending);
     a.ask("Temporary?");a.pending.draft="Do not retain";a.pending.save=false;a.answer(a.pending);
     int previous=a.generation;
+    a.message("action","Located the report");
     a.instruct("Use UTF-8");
     if(!a.running||a.generation==previous||!"user_instruction".equals(a.history.optJSONObject(a.history.length()-1).optString("type")))throw new AssertionError("Instruction did not replace in-flight work");
     a.pauseGoal("Pause");a.instruct("No headers");
     if(!a.paused||a.running)throw new AssertionError("Instruction resumed a paused job");
+    try{
+     a.resumeGoal();
+     a.instructionDraft="unsent";
+     a.reachLimit();
+     if(!a.limitReached||a.running||a.paused||!"unsent".equals(a.instructionDraft))throw new AssertionError("Limit lost draft");
+     a.continueGoal();
+     if(!a.running||a.limitReached)throw new AssertionError("Did not continue same run");
+     for(int i=0;i<45;i++)a.remember(new JSONObject().put("type","wait"));
+     JSONObject next=new JSONObject().put("goal","First job").put("history",a.history);
+     a.addRunContext(next);
+     JSONObject wire=new JSONObject(Observation.content(next).getJSONObject(0).getString("text"));
+     JSONArray follow=wire.getJSONArray("follow_ups");
+     if(follow.length()!=2||!follow.getJSONObject(0).getString("text").equals("Use UTF-8")
+        ||!follow.getJSONObject(0).getJSONArray("before").toString().contains("Located the report")
+        ||!follow.getJSONObject(1).getString("text").equals("No headers")
+        ||wire.toString().contains("Do not retain")||wire.getJSONArray("history").toString().contains("user_instruction"))
+      throw new AssertionError("Lost run context after history rollover");
+    }catch(Exception e){throw new AssertionError(e);}
     a.stopGoal("Done");a.handler.removeCallbacksAndMessages(null);
    });
    book.choose(true,-1,"Report");
@@ -65,7 +84,7 @@ final class WorkspaceDeviceTests {
    test.runOnMainSync(()->{a.running=true;a.history=new JSONArray();a.submitObservation(request,a.generation,"nodes");});
    if(!a.observed.await(8,TimeUnit.SECONDS))throw new AssertionError("Offline model request missing");
    String input=new DirectPlanner(context,new UsageMeter()).request(a.request).getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0).getString("text");
-   if(!input.contains("Which format?")||!input.contains("Prefer CSV")||input.contains("Do not retain")||input.contains("prior output")||a.lastObservation.has("workspace"))throw new AssertionError("Memory missing or private history exposed to sandbox");
+   if(!input.contains("Which format?")||!input.contains("Prefer CSV")||input.contains("Do not retain")||input.contains("follow_ups")||input.contains("prior output")||a.lastObservation.has("workspace"))throw new AssertionError("Memory missing or private history exposed to sandbox");
    logs.begin("Second job",reopened);logs.append("Other output");drain(logs);
    WorkspaceJournal loaded=new WorkspaceJournal(context,space);
    JSONObject query=new JSONObject().put("type","list_runs").put("reason","Find logs").put("offset",0);

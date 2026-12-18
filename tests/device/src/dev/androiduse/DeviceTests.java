@@ -95,6 +95,17 @@ public final class DeviceTests extends Instrumentation {
     appControls.activate();if(service.starts!=1)throw new AssertionError("Play did not start idle goal");appControls.refresh();overlayControls.refresh();if(appControls.goal.isEnabled()||overlayControls.goal.isEnabled()||appControls.voice.isEnabled())throw new AssertionError("Active goal is editable");
     overlayControls.activate();if(service.pauses!=1)throw new AssertionError("Same primary button did not pause");appControls.refresh();overlayControls.refresh();if(!appControls.primary.getContentDescription().equals(I18n.text(activity,"resume"))||!appControls.primary.getContentDescription().equals(overlayControls.primary.getContentDescription()))throw new AssertionError("Paused controls differ");
     appControls.activate();if(service.resumes!=1||service.starts!=1)throw new AssertionError("Play restarted instead of resuming");service.running=false;service.limitReached=true;appControls.refresh();overlayControls.refresh();if(!appControls.primary.getContentDescription().equals(I18n.text(activity,"continue_goal")))throw new AssertionError("Play does not describe continuation");overlayControls.activate();if(service.continues!=1)throw new AssertionError("Play did not continue budget");
+    if(overlayControls.inputRow.getVisibility()!=android.view.View.VISIBLE)throw new AssertionError("No floating follow-up composer");
+    overlayControls.instruction.setText("Also check that one");appControls.refresh();
+    if(!"Also check that one".contentEquals(appControls.instruction.getText()))throw new AssertionError("Missing shared draft");
+    appControls.instruction.setText("Also check both");overlayControls.refresh();
+    String originalGoal=service.goal;
+    overlayControls.send.performClick();appControls.refresh();
+    if(!service.running||service.starts!=1||!originalGoal.equals(service.goal)||service.history.length()!=1
+       ||!"Also check both".equals(service.history.optJSONObject(0).optString("text"))
+       ||appControls.instruction.length()!=0||overlayControls.instruction.length()!=0)throw new AssertionError("Floating instruction lost context");
+    appControls.send.performClick();
+    if(service.history.length()!=1)throw new AssertionError("Duplicate instruction");
     updates.ready=true;updates.release=latest;updates.install(activity);if(!updates.status.equals(I18n.text(getTargetContext(),"update_end_goal")))throw new AssertionError("Installer did not block active Goal");updates.ready=false;updates.release=null;
     appControls.stop.performClick();appControls.refresh();overlayControls.refresh();if(service.stops!=1||!appControls.goal.isEnabled()||!overlayControls.goal.isEnabled())throw new AssertionError("Stop did not unlock both goals");
    }finally{AgentService.instance=previous;GoalSettings.goal(getTargetContext(),draft);((MainActivity)activity).goalControls.refresh();}

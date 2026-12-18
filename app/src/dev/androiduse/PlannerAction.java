@@ -46,6 +46,7 @@ final class PlannerAction {
    java.util.Set<String> seen=new java.util.HashSet<>();
    if(action.length()!=(launching?4:3)||pkg.isEmpty()||pkg.equals("null")||path.length()<(launching?1:2)||path.length()>6)throw new IOException("Invalid navigation path");
    if(launching){
+    if(observation.has("follow_ups"))throw new IOException("Launch separately after a goal update");
     JSONArray history=observation.optJSONArray("history");
     for(int j=0;history!=null&&j<history.length();j++)
      if("user_instruction".equals(history.getJSONObject(j).optString("type")))throw new IOException("Launch separately after a goal update");
@@ -123,6 +124,7 @@ final class PlannerAction {
  }
  private static boolean eligible(String marker,JSONObject before,JSONObject action){
   String pkg=before.optString("package","");
+  if(before.has("follow_ups"))return false;
   if(marker.length()<2||marker.length()>160||!marker.equals(marker.trim())||pkg.isEmpty()||pkg.equals("null")
      ||!explicitResult(before.optString("goal"),marker)||!before.optString("vision").equals("nodes")
      ||matches(before.optJSONArray("nodes"),marker)!=0)return false;

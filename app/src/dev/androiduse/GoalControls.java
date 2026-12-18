@@ -48,29 +48,23 @@ final class GoalControls extends LinearLayout {
   primary.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),Ui.shape(context,Ui.ACCENT,14,false),null));primary.setImageTintList(ColorStateList.valueOf(0xffffffff));
   stop=Ui.icon(context,"ic_stop",I18n.text(context,"stop_goal"),()->{AgentService service=AgentService.instance;if(service!=null)service.stopGoal(I18n.text(context,"user_stopped"));refresh();});
   detail=Ui.text(context,"",12,Ui.MUTED,false);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  buildInstruction(context);
   if(overlay)buildOverlay(context);else buildDock(context);
   refresh();
  }
- private void buildOverlay(Context context){
-  addView(workspace);addView(composer);Ui.label(composer,"GOAL");composer.addView(goal);Ui.gap(composer,12);
-  addView(picker);reply.addView(question);Ui.gap(reply,8);reply.addView(answer);reply.addView(saveAnswer);
-  addView(reply);Ui.gap(this,10);
-  LinearLayout row=new LinearLayout(context);
-  LinearLayout.LayoutParams side=new LinearLayout.LayoutParams(Ui.dp(context,50),Ui.dp(context,50));side.rightMargin=Ui.dp(context,10);row.addView(voice,side);
-  LinearLayout.LayoutParams center=new LinearLayout.LayoutParams(0,Ui.dp(context,50),1);center.rightMargin=Ui.dp(context,10);row.addView(primary,center);row.addView(stop,new LinearLayout.LayoutParams(Ui.dp(context,50),Ui.dp(context,50)));addView(row);Ui.gap(this,16);
-  detail.setMaxLines(5);detail.setPadding(Ui.dp(context,14),Ui.dp(context,12),Ui.dp(context,14),Ui.dp(context,12));detail.setBackground(Ui.shape(context,Ui.FIELD,16,true));addView(detail);
- }
- private void buildDock(Context c){
-  setBackground(Ui.shape(c,Ui.SURFACE,22,true));
-  int p=Ui.dp(c,8);setPadding(p,p,p,p);
+ private void buildInstruction(Context c){
   instruction=Ui.input(c,"");instruction.setHint(I18n.text(c,"extra_input"));
   instruction.setSaveEnabled(false);instruction.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2000)});
   send=Ui.icon(c,"ic_send",I18n.text(c,"send_instruction"),()->{
    AgentService a=AgentService.instance;
    if(a==null||a.pending!=null||!WorkspaceBook.locked()||Connections.get(c).busy())return;
-   a.instruct(instruction.getText().toString());
+   String draft=instruction.getText().toString();
+   if(!draft.equals(a.instructionDraft)||draft.trim().isEmpty()){refresh();return;}
+   boolean running=a.running;
+   a.instruct(draft);
    instruction.clearFocus();c.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(getWindowToken(),0);
    refresh();
+   if(overlay&&running)leaveOverlay.run();
   });
   instruction.addTextChangedListener(new android.text.TextWatcher(){
    public void beforeTextChanged(CharSequence s,int i,int count,int after){}
@@ -81,14 +75,30 @@ final class GoalControls extends LinearLayout {
     enable(send,!s.toString().trim().isEmpty());
    }
   });
+  inputRow=new LinearLayout(c);inputRow.setGravity(Gravity.CENTER_VERTICAL);
+  inputRow.addView(instruction,new LayoutParams(0,-2,1));
+  inputRow.addView(send,new LayoutParams(Ui.dp(c,48),Ui.dp(c,48)));
+  instruction.setMinLines(1);instruction.setMaxLines(3);instruction.setTextSize(16);
+  instruction.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+ }
+ private void buildOverlay(Context context){
+  addView(workspace);addView(composer);Ui.label(composer,"GOAL");composer.addView(goal);Ui.gap(composer,12);
+  LayoutParams sendSize=(LayoutParams)send.getLayoutParams();sendSize.leftMargin=Ui.dp(context,8);
+  addView(inputRow);addView(picker);reply.addView(question);Ui.gap(reply,8);reply.addView(answer);reply.addView(saveAnswer);
+  addView(reply);Ui.gap(this,10);
+  LinearLayout row=new LinearLayout(context);
+  LinearLayout.LayoutParams side=new LinearLayout.LayoutParams(Ui.dp(context,50),Ui.dp(context,50));side.rightMargin=Ui.dp(context,10);row.addView(voice,side);
+  LinearLayout.LayoutParams center=new LinearLayout.LayoutParams(0,Ui.dp(context,50),1);center.rightMargin=Ui.dp(context,10);row.addView(primary,center);row.addView(stop,new LinearLayout.LayoutParams(Ui.dp(context,50),Ui.dp(context,50)));addView(row);Ui.gap(this,16);
+  detail.setMaxLines(5);detail.setPadding(Ui.dp(context,14),Ui.dp(context,12),Ui.dp(context,14),Ui.dp(context,12));detail.setBackground(Ui.shape(context,Ui.FIELD,16,true));addView(detail);
+ }
+ private void buildDock(Context c){
+  setBackground(Ui.shape(c,Ui.SURFACE,22,true));
+  int p=Ui.dp(c,8);setPadding(p,p,p,p);
   for(EditText field:new EditText[]{goal,instruction,answer}){
    field.setMinLines(1);field.setMaxLines(3);field.setTextSize(16);field.setBackground(null);
    field.setPadding(p,p,p,p);field.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
   }
   goal.setHint(I18n.text(c,"goal_hint"));
-  inputRow=new LinearLayout(c);inputRow.setGravity(Gravity.CENTER_VERTICAL);
-  inputRow.addView(instruction,new LayoutParams(0,-2,1));
-  inputRow.addView(send,new LayoutParams(Ui.dp(c,48),Ui.dp(c,48)));
   composer.addView(goal);reply.addView(answer);
   addView(composer);addView(inputRow);addView(reply);
   LinearLayout actions=new LinearLayout(c);actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -126,7 +136,8 @@ final class GoalControls extends LinearLayout {
   picker.refresh(mode==GoalControlState.Mode.RUNNING);
   reply.setVisibility(asking?VISIBLE:GONE);composer.setVisibility(asking?GONE:VISIBLE);
   if(overlay&&asking)picker.setVisibility(GONE);
-  voice.setVisibility(asking?GONE:VISIBLE);
+  if(overlay&&goal.getMaxLines()!=(active?2:5)){goal.setMinLines(active?1:3);goal.setMaxLines(active?2:5);}
+  voice.setVisibility(asking||overlay&&active?GONE:VISIBLE);
   if(overlay&&asking&&displayed!=service.pending)post(()->{
    if(isAttachedToWindow()&&displayed!=null)reply.requestRectangleOnScreen(new android.graphics.Rect(0,0,reply.getWidth(),reply.getHeight()),true);
   });
@@ -141,14 +152,14 @@ final class GoalControls extends LinearLayout {
   enable(primary,mode==GoalControlState.Mode.RUNNING||ready&&(active||!goal.getText().toString().trim().isEmpty()));enable(stop,active);if(asking)updateSubmit();
   String state=asking?"awaiting_answer":mode==GoalControlState.Mode.RUNNING?"running":mode==GoalControlState.Mode.PAUSED?"paused":mode==GoalControlState.Mode.LIMIT?"limit_reached":"idle";
   String message=asking?"":service==null?I18n.text(context,"accessibility_required"):!auth.connected()?I18n.text(context,"please_sign_in"):auth.model().isEmpty()?I18n.text(context,"load_models"):AgentService.status.split("\n")[0];
+  inputRow.setVisibility(active&&!asking?VISIBLE:GONE);
+  String extra=active?service.instructionDraft:"";
+  if(!extra.contentEquals(instruction.getText())){updating=true;instruction.setText(extra);instruction.setSelection(extra.length());updating=false;}
+  enable(send,active&&!asking&&!extra.trim().isEmpty()&&!auth.busy());
   if(!overlay){
    composer.setVisibility(active?GONE:VISIBLE);
-   inputRow.setVisibility(active&&!asking?VISIBLE:GONE);
    saveAnswer.setVisibility(asking?VISIBLE:GONE);detail.setVisibility(asking?GONE:VISIBLE);
    voice.setVisibility(active?GONE:VISIBLE);stop.setVisibility(active?VISIBLE:GONE);
-   String extra=active?service.instructionDraft:"";
-   if(!extra.contentEquals(instruction.getText())){updating=true;instruction.setText(extra);instruction.setSelection(extra.length());updating=false;}
-   enable(send,active&&!asking&&!extra.trim().isEmpty()&&!auth.busy());
    String subtitle=active?I18n.text(context,state)+I18n.text(context,"step_status",service.step):
      !ready?message:auth.model();
    detail.setText(subtitle);detail.setContentDescription(subtitle);

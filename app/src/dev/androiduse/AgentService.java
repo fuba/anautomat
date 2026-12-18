@@ -155,6 +155,30 @@ public class AgentService extends AccessibilityService {
    archive().chat(runId,event);
   }catch(JSONException ignored){}
  }
+ // Keep follow-ups independent of the rolling tool history. Capture the context
+ // once at send time so "that one" still refers to the same preceding exchange.
+ private JSONArray updates=new JSONArray();
+ void addRunContext(JSONObject request)throws JSONException{
+  if(updates.length()>0)request.put("follow_ups",new JSONArray(updates.toString()));
+ }
+ private void retainInstruction(String text)throws JSONException{
+  JSONArray before=new JSONArray();
+  int first=conversation.length(),size=0;
+  for(int i=first-1;i>=0&&first-i<=5;i--){
+   JSONObject event=conversation.getJSONObject(i);
+   String kind=event.optString("kind");
+   if(kind.equals("instruction"))break;
+   if(kind.equals("private"))continue;
+   String value=WorkspaceJournal.shorten(event.optString("text"),600);
+   if(size+value.length()>1800)break;
+   size+=value.length();
+   before.put(new JSONObject().put("kind",kind).put("text",value));
+  }
+  JSONArray ordered=new JSONArray();
+  for(int i=before.length()-1;i>=0;i--)ordered.put(before.get(i));
+  updates.put(new JSONObject().put("step",step).put("before",ordered).put("text",text));
+  while(updates.length()>12||(updates.length()>1&&updates.toString().length()>24000))updates.remove(0);
+ }
  void instruct(String input){
   String text=input.trim();
   if(text.isEmpty()||text.length()>2000||pending!=null||!(running||paused||limitReached))return;
@@ -162,7 +186,7 @@ public class AgentService extends AccessibilityService {
   if(resume)pauseGoal(I18n.text(this,"new_instruction"));
   try{
    remember(new JSONObject().put("type","user_instruction").put("text",text));
-   message("user",text);instructionDraft="";
+   retainInstruction(text);message("instruction",text);instructionDraft="";
    if(resume)resumeGoal();else message("status",I18n.text(this,"instruction_saved"));
   }catch(JSONException ignored){}
  }
@@ -203,11 +227,15 @@ public class AgentService extends AccessibilityService {
   }
   planner.prepare();
   closeWeb();launchers=null;wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
-  history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();runStarted=System.currentTimeMillis();runId=archive().begin(g,book());runJob=book().jobId();conversation=new JSONArray();instructionDraft="";log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
+  updates=new JSONArray();history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();runStarted=System.currentTimeMillis();runId=archive().begin(g,book());runJob=book().jobId();conversation=new JSONArray();instructionDraft="";log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
+ }
+ void reachLimit(){
+  pauseGoal(I18n.text(this,"limit_message",GoalSettings.limit(this)));
+  paused=false;limitReached=true;
  }
  public void stopGoal(String reason){
   if(running||paused||limitReached)message("end",reason);
-  instructionDraft="";pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
+  updates=new JSONArray();instructionDraft="";pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
  public void pauseGoal(String reason){if(!running)return;
   if(pending==null&&!reason.equals(I18n.text(this,"new_instruction")))message("status",reason);
   running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
@@ -245,7 +273,7 @@ public class AgentService extends AccessibilityService {
   if(!running||id!=generation)return;
   if(finishMarker==null&&budget.exhausted(GoalSettings.limit(this))){
    if(floating!=null)floating.reveal();
-   stopGoal(I18n.text(this,"limit_message",GoalSettings.limit(this)));limitReached=true;return;
+   reachLimit();return;
   }
   try{
    Point size=new Point();
@@ -265,7 +293,7 @@ public class AgentService extends AccessibilityService {
     }
     if(budget.exhausted(GoalSettings.limit(this))){
      if(floating!=null)floating.reveal();
-     stopGoal(I18n.text(this,"limit_message",GoalSettings.limit(this)));limitReached=true;return;
+     reachLimit();return;
     }
    }
    boolean password=false;
@@ -379,6 +407,7 @@ public class AgentService extends AccessibilityService {
    for(java.util.Iterator<String> it=request.keys();it.hasNext();){
     String key=it.next();if(!key.equals("image"))lastObservation.put(key,request.get(key));
    }
+   addRunContext(request);
    request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",true)
        .put("workspace",book().context());
    budget.consume();log(I18n.text(this,vision.equals("image")?"observing_image":vision.equals("nodes")?"observing_step":"image_unavailable",++step));
