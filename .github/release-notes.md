@@ -5,7 +5,7 @@
 - Open the latest job log from the floating menu. You can scroll back without losing your place as new entries arrive.
 - Send follow-up instructions from the app or the floating menu during a run. Both views share the draft, and the agent keeps recent instructions in context during longer jobs.
 
-See the [game preview guide and measurements](https://github.com/fuba/anautomat/blob/v1.7.0-beta.3/docs/automation.md#game-previews). The image measurements use a synthetic test screen. Actual speed depends on the game, device, connection and model.
+See the [game preview guide and measurements](https://github.com/fuba/anautomat/blob/v1.7.0-beta.4/docs/automation.md#game-previews). The image measurements use a synthetic test screen. Actual speed depends on the game, device, connection and model.
 
 ## Install
 

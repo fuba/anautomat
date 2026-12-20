@@ -30,8 +30,9 @@ public class MainActivity extends Activity {
  }
  UpdateControls updateControls;TextView status,archiveStatus;EditText goal;ConnectionCard connection;GoalControls goalControls;ChatGptAuth auth;Handler handler=new Handler();RunLog displayedLog;long logRevision=-1;ScrollView logScroll;
  Runnable refresh=new Runnable(){public void run(){connection.refresh();sync();if(inSettings)refreshSettings();handler.postDelayed(this,450);}};
- void refreshSettings(){LogArchive archive=LogArchive.get(MainActivity.this);archiveStatus.setText(archive.journalFailed?I18n.text(MainActivity.this,"log_save_failed"):archive.folder().isEmpty()?I18n.text(MainActivity.this,"export_off"):archive.folderLabel().replaceFirst("^primary:","")+(archive.status.isEmpty()?"":"\n"+archive.status));RunLog current=RunLog.get(MainActivity.this);if(displayedLog!=current){displayedLog=current;logRevision=-1;}if(logRevision!=current.revision()){
-   RunLog.Snapshot history=current.snapshot();
+ void refreshSettings(){LogArchive archive=LogArchive.get(MainActivity.this);archiveStatus.setText(archive.journalFailed?I18n.text(MainActivity.this,"log_save_failed"):archive.folder().isEmpty()?I18n.text(MainActivity.this,"export_off"):archive.folderLabel().replaceFirst("^primary:","")+(archive.status.isEmpty()?"":"\n"+archive.status));RunLog current=RunLog.get(MainActivity.this);if(displayedLog!=current){displayedLog=current;logRevision=-1;}
+  RunLog.Snapshot history=current.snapshotIfChanged(logRevision);
+  if(history!=null){
    boolean bottom=logRevision<0||!logScroll.canScrollVertically(1);
    int position=logScroll.getScrollY();
    status.setText(history.text);logRevision=history.revision;

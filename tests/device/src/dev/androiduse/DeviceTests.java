@@ -47,8 +47,8 @@ public final class DeviceTests extends Instrumentation {
   if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("same-signer.apk")){
    File fixture=new File(getTargetContext().getCacheDir(),"test-update.apk");
    try{try(InputStream in=getContext().getAssets().open("same-signer.apk");OutputStream out=new FileOutputStream(fixture)){in.transferTo(out);}
-    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.7.0-beta.4").put("prerelease",true);
-    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.7.0-beta.4/"+asset.getString("name"));}
+    JSONObject metadata=new JSONObject(new String(releaseBytes,java.nio.charset.StandardCharsets.UTF_8));metadata.put("tag_name","v1.7.0-beta.5").put("prerelease",true);
+    for(int i=0;i<metadata.getJSONArray("assets").length();i++){JSONObject asset=metadata.getJSONArray("assets").getJSONObject(i);asset.put("browser_download_url","https://github.com/fuba/anautomat/releases/download/v1.7.0-beta.5/"+asset.getString("name"));}
     try{new UpdatePolicy(metadata);throw new AssertionError("Stable accepted a beta");}catch(IllegalArgumentException expected){}
     updates.verifyPackage(fixture,new UpdatePolicy(metadata,true));
     boolean rejectedVersion=false;try{updates.verifyPackage(fixture,latest);}catch(SecurityException expected){rejectedVersion=true;}if(!rejectedVersion)throw new AssertionError("Wrong APK version accepted");
@@ -144,6 +144,12 @@ public final class DeviceTests extends Instrumentation {
   result.putString("stream","PASS: Android Keystore encryption, log scroll anchoring and follow, API model isolation and request modes, compact sidebar swipes, wide split, settings, question drafts/resume/cancel, restart read, tamper rejection, deletion; live bidirectional GOAL sync and unlimited steps with optional limits; English and Japanese resources; browser return routing; bounded retries and manual resume without stale callbacks; unified play/pause/continue/stop controls; bidirectional ticker swipe dismissal; private update provider, persisted network job, real GitHub release/checksum fetch and APK validation; encrypted workspace memory, serialized chat, clarification and private reply isolation, restart, isolated run log and source retrieval, SAF workspace hierarchy, legacy log migration/restart, exact source/input/result archives, reusable macro persistence and storage rejection/cancellation\n");finish(-1,result);
  }catch(Throwable e){result.putString("stream","FAIL: "+e.getClass().getSimpleName()+": "+e.getMessage()+"\n");finish(1,result);}finally{store.clear();}}
  void verifyLogScroll(android.app.Activity activity)throws Exception{
+  RunLog log=RunLog.get(activity);
+  synchronized(log){
+   RunLog.Snapshot snapshot=log.snapshotIfChanged(-1);
+   if(snapshot==null||!snapshot.text.equals(log.text())||log.snapshotIfChanged(snapshot.revision)!=null)
+    throw new AssertionError("Log revision and snapshot disagree");
+  }
   RunLogView[] view=new RunLogView[1];android.widget.ImageButton[] jump=new android.widget.ImageButton[1];
   String text="Line with some wrapping text for scrolling checks\n".repeat(120);
   try{
