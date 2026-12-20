@@ -1,11 +1,11 @@
-## Faster Android automation
+## Game screens and live follow-ups
 
-- The planner can now launch an app and follow named menus, read several Settings pages, or fill a form in one request. It checks the current app and targets as it goes.
-- For repeated read-only choices, Starlark can apply a rule to each new screen on the device. Pause interrupts the remaining steps.
-- Screen previews and compact accessibility data reduce what the app sends. The planner can request a full-resolution view when it needs more detail.
-- Model requests can reuse a connection during a run. API key users can opt into faster processing tiers on supported models. These tiers may cost more. ChatGPT sign-in stays on its existing plan.
+- Game-like screens now use a smaller preview. The agent can request native detail for one area. When only a small part of the screen changes, it can send that patch over an existing connection.
+- For a distinctive game icon, try “Tap the yellow star 3 times.” The phone checks the icon before each tap and stops the sequence if the match becomes ambiguous. Animated backgrounds and small controls can reduce accuracy.
+- Open the latest job log from the floating menu. You can scroll back without losing your place as new entries arrive.
+- Send follow-up instructions from the app or the floating menu during a run. Both views share the draft, and the agent keeps recent instructions in context during longer jobs.
 
-See the [automation guide and measurements](https://github.com/fuba/anautomat/blob/v1.7.0-beta.2/docs/automation.md). Speed varies by device, model and task.
+See the [game preview guide and measurements](https://github.com/fuba/anautomat/blob/v1.7.0-beta.3/docs/automation.md#game-previews). The image measurements use a synthetic test screen. Actual speed depends on the game, device, connection and model.
 
 ## Install
 
