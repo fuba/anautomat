@@ -17,6 +17,8 @@ final class ResponsesSocket extends WebSocketClient {
  private volatile boolean stopped;
  private final java.util.concurrent.atomic.AtomicInteger buffered=new java.util.concurrent.atomic.AtomicInteger();
  private String previous;
+ private String imageId;
+ private GameFrame imageBase;
  private JSONObject prior;
  private int chainLength;
  int continued;
@@ -52,15 +54,21 @@ final class ResponsesSocket extends WebSocketClient {
  public void onClose(int code,String reason,boolean remote){events.offer(CLOSED);}
  public void onError(Exception error){events.offer(CLOSED);}
  void abort(){
+  imageBase=null;imageId=null;
   stopped=true;events.clear();events.offer(CLOSED);
   try{close();if(getSocket()!=null)getSocket().close();}catch(IOException ignored){}
  }
- String request(JSONObject body,UsageMeter meter,BiConsumer<String,String> progress)throws Exception{
+ String request(JSONObject body,UsageMeter meter,BiConsumer<String,String> progress,GameFrame frame)throws Exception{
   body.remove("stream");body.put("type","response.create");
   JSONObject input=body.getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0);
   JSONObject current=new JSONObject(input.getString("text"));
   boolean plain="nodes".equals(current.optString("vision"));
   JSONObject delta=plain&&previous!=null&&chainLength<6?incremental(current):null;
+  // An image patch is valid only on this socket, immediately after a full frame.
+  boolean patched=frame!=null&&imageId!=null&&frame.patch(imageBase,
+      body.getJSONArray("input").getJSONObject(0).getJSONArray("content"));
+  if(patched){body.put("previous_response_id",imageId);continued++;}
+  imageId=null;imageBase=null;
   if(delta!=null){
    body.put("previous_response_id",previous);
    input.put("text",delta.toString());
@@ -90,6 +98,9 @@ final class ResponsesSocket extends WebSocketClient {
    if(response.accept(event)){
     String result=response.result();
     String id=event.getJSONObject("response").optString("id","");
+    if(frame!=null&&!patched&&id.startsWith("resp_")&&id.length()<256){
+     imageId=id;imageBase=frame;
+    }
     if(plain&&id.startsWith("resp_")&&id.length()<256){
      previous=id;prior=current;chainLength++;
     }

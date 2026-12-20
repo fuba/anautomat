@@ -94,7 +94,38 @@ public final class ProtocolTest {
   check(last.due()==510&&last.change(250,260,"app",false)&&last.due()==340);
   check(last.change(480,490,"app",false)&&last.due()==510);
  }
+ static void gameTests()throws Exception{
+  JSONObject screen=new JSONObject("{package:example.game,width:900,height:1600,preview_width:360,preview_height:640,game_preview:true,vision:'image',goal:'Tap star 3 times'}");
+  String schema=PlannerAction.schema(false,true,true,false).toString();
+  check(schema.contains("tap_icon")&&schema.contains("inspect_region"));
+  check(!PlannerAction.schema(false,true).toString().contains("tap_icon"));
+  JSONObject tool=new JSONObject("{type:tap_icon,reason:'Star',x:110,y:200,w:60,h:50,count:3}");
+  JSONObject envelope=new JSONObject().put("action",tool);
+  check(PlannerAction.decode(envelope.toString(),screen).getInt("count")==3);
+  for(Object invalid:new Object[]{0,2,7,3.1,"3",JSONObject.NULL})reject(()->PlannerAction.decode(new JSONObject().put("action",tool.put("count",invalid)).toString(),screen));
+  tool.put("count",3);
+  reject(()->PlannerAction.decode(envelope.toString(),screen.put("follow_ups",new JSONArray())));
+  screen.remove("follow_ups");
+  reject(()->PlannerAction.decode(envelope.toString(),screen.put("game_preview",false)));
+  screen.put("game_preview",true);
+  tool.remove("count");tool.put("type","inspect_region");
+  JSONObject request=PlannerAction.decode(envelope.toString(),screen);
+  VisionBox box=VisionBox.read(request,360,640).nativeBox(360,640,900,1600);
+  check(box.x==275&&box.y==500&&box.w==150&&box.h==125);
+  for(Object invalid:new Object[]{-1,301,310.5,Integer.MAX_VALUE,"0"})reject(()->PlannerAction.decode(new JSONObject().put("action",tool.put("x",invalid)).toString(),screen));
+  JSONObject crop=new JSONObject("{package:example.game,width:900,height:1600,region_x:275,region_y:500,preview_width:150,preview_height:125,vision:'image',nodes:[{text:'Outside'}]}");
+  JSONObject wire=new JSONObject(Observation.content(crop).getJSONObject(0).getString("text"));
+  check(wire.getJSONArray("nodes").length()==0&&wire.getInt("width")==150);
+  JSONObject swipe=new JSONObject("{action:{type:swipe,reason:'Drag',x:0,y:1,x2:149,y2:124}}");
+  JSONObject mapped=PlannerAction.decode(swipe.toString(),crop);
+  check(mapped.getInt("x")==275&&mapped.getInt("y")==501&&mapped.getInt("x2")==424&&mapped.getInt("y2")==624);
+  check(mapped.getString("expect_package").equals("example.game"));
+  swipe.getJSONObject("action").put("y",125);
+  reject(()->PlannerAction.decode(swipe.toString(),crop));
+  reject(()->PlannerAction.decode(new JSONObject("{action:{type:home,reason:'Leave'}}").toString(),crop));
+ }
  static void plannerTests()throws Exception{
+  gameTests();
   JSONObject node=new JSONObject().put("text","Sample").put("description","").put("hint","").put("id","")
     .put("bounds","[0,0][50,90]").put("editable",true).put("clickable",false);
   JSONObject observation=new JSONObject().put("width",100).put("height",120).put("package","app.test")

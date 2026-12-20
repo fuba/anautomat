@@ -49,6 +49,8 @@ final class Observation {
    int w=observation.getInt("width"),h=observation.getInt("height");
    int pw=observation.getInt("preview_width"),ph=observation.getInt("preview_height");
    data.put("width",pw).put("height",ph);
+   // A native crop uses local coordinates. Outside nodes would be misleading.
+   if(observation.has("region_x"))data.put("nodes",new JSONArray());
    JSONArray nodes=data.optJSONArray("nodes");
    for(int i=0;nodes!=null&&i<nodes.length();i++){
     JSONObject node=nodes.getJSONObject(i);

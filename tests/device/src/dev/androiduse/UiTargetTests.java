@@ -52,7 +52,7 @@ public final class UiTargetTests extends Instrumentation {
   UiTarget.click(UiTarget.find(automation.getRootInActiveWindow(),"Run verification",false));waitForIdleSync();android.os.SystemClock.sleep(100);
   runOnMainSync(()->{if(!outcome[0].getText().toString().equals("PASS"))throw new AssertionError("Description-targeted click failed");});
   runOnMainSync(()->{field[0].setShowSoftInputOnFocus(false);field[0].requestFocus();});
-  result.putString("stream","PASS: exact labels, hints, descriptions, resource IDs, duplicate/hidden/missing rejection, real fill and click\n"+benchmark(host,automation));
+  result.putString("stream","PASS: exact labels, hints, descriptions, resource IDs, duplicate/hidden/missing rejection, real fill and click\n"+benchmark(host,automation)+gameFrames(host));
  }catch(Throwable error){status=1;result.putString("stream","FAIL: "+error.getClass().getSimpleName()+": "+error.getMessage()+"\n");}finally{if(activity!=null){Activity host=activity;runOnMainSync(host::finish);}}finish(status,result);}
 
  private AccessibilityNodeInfo awaitFixture(UiAutomation automation,String pkg){
@@ -199,6 +199,112 @@ public final class UiTargetTests extends Instrumentation {
    automation.setOnAccessibilityEventListener(null);planner.cancel();
    runOnMainSync(()->{service.running=false;service.handler.removeCallbacksAndMessages(null);service.isolated.writer.shutdown();host.setContentView(new View(host));web[0].destroy();});
   }
+ }
+ private static JSONObject gameRequest(int step)throws Exception{
+  return new JSONObject("{package:'example.game',vision:'image',nodes:[{visual:true}]}").put("step",step);
+ }
+ private static void symbol(Canvas canvas,int x,int y){
+  Paint paint=new Paint();
+  paint.setColor(Color.YELLOW);canvas.drawRect(x,y,x+100,y+100,paint);
+  paint.setColor(Color.BLUE);canvas.drawCircle(x+45,y+55,25,paint);
+  paint.setColor(Color.BLACK);canvas.drawRect(x+5,y+4,x+25,y+35,paint);
+ }
+ static final class IconService extends AgentService {
+  String pkg="example.game";
+  int taps;
+  IconService(Activity host){attachBaseContext(host);generation=1;running=true;}
+  @Override void log(String text){}
+  @Override void observe(int id){}
+  @Override void submitObservation(JSONObject frame,int id,String mode){lastObservation=frame;}
+  @Override public AccessibilityNodeInfo getRootInActiveWindow(){
+   AccessibilityNodeInfo node=AccessibilityNodeInfo.obtain();
+   node.setVisibleToUser(true);node.setClassName("android.view.SurfaceView");node.setPackageName(pkg);
+   return node;
+  }
+  @Override void performPrimitive(JSONObject tap,int id,Runnable success,java.util.function.Consumer<String> failure){
+   if(!"tap".equals(tap.optString("type"))||tap.optInt("x")!=270||tap.optInt("y")!=460
+       ||!pkg.equals(tap.optString("expect_package")))throw new AssertionError("Unexpected gesture");
+   taps++;success.run();
+  }
+ }
+ void iconDispatch(Activity host,JSONObject first,GameFrame base,GameFrame next,VisionBox hit)throws Exception{
+  JSONObject repeat=new JSONObject("{type:tap_icon,reason:'Select',x:80,y:160,w:40,h:40,count:2}");
+  first.put("goal","Tap the icon 2 times");
+  runOnMainSync(()->{
+   for(String test:new String[]{"complete","pause","switch"}){
+    IconService service=new IconService(host);
+    service.acceptFrame(first,1,null,base,null,0);
+    service.executeNow(repeat,1);
+    GameFrame.Icon plan=service.icon;
+    if(plan==null)throw new AssertionError("No icon plan");
+    service.acceptFrame(first,1,plan,next,hit,SystemClock.uptimeMillis());
+    if(service.taps!=1||plan.completed!=1)throw new AssertionError("First tap");
+    if(test.equals("pause"))service.pauseGoal("User paused");
+    if(test.equals("switch"))service.pkg="other.game";
+    service.acceptFrame(first,1,plan,next,hit,SystemClock.uptimeMillis());
+    JSONObject result=service.history.optJSONObject(service.history.length()-1);
+    if(service.icon!=null||service.taps!=(test.equals("complete")?2:1)
+       ||result.optInt("completed")!=service.taps||service.step!=service.taps)throw new AssertionError("Icon dispatch "+test);
+    service.handler.removeCallbacksAndMessages(null);
+   }
+  });
+ }
+ String gameFrames(Activity host)throws Exception{
+  Bitmap bitmap=Bitmap.createBitmap(900,1600,Bitmap.Config.ARGB_8888);
+  try{
+   int[] row=new int[900];java.util.Random random=new java.util.Random(12);
+   for(int y=0;y<1600;y++){
+    for(int x=0;x<900;x++){
+     int n=random.nextInt(24);
+     row[x]=Color.rgb(35+100*x/900+n,55+85*y/1600+n,90+85*x/900+n);
+    }
+    bitmap.setPixels(row,0,900,0,y,900,1);
+   }
+   Canvas canvas=new Canvas(bitmap);symbol(canvas,200,400);
+   JSONObject regular=gameRequest(0).put("nodes",new JSONArray("[{text:'A'},{text:'B'},{text:'C'}]"));
+   if(AgentService.encodeFrame(bitmap,regular,true,true)!=null||regular.getInt("preview_height")!=1024)
+    throw new AssertionError("Changed ordinary image path");
+   JSONObject first=gameRequest(0),second=gameRequest(1);
+   GameFrame base=AgentService.encodeFrame(bitmap,first,true,true);
+   if(base==null||base.w!=360||base.h!=640||!first.getBoolean("jpeg"))throw new AssertionError("Game preview");
+   JSONObject tool=new JSONObject("{type:tap_icon,reason:'Select',x:80,y:160,w:40,h:40,count:1}");
+   GameFrame.Icon icon=new GameFrame.Icon(base,VisionBox.validate(tool,first));
+   if(icon.locate(base)==null)throw new AssertionError("Icon not found");
+   Paint paint=new Paint();paint.setColor(Color.DKGRAY);canvas.drawRect(200,400,300,500,paint);
+   symbol(canvas,220,410);
+   GameFrame next=AgentService.encodeFrame(bitmap,second,true,true);
+   long start=SystemClock.elapsedRealtimeNanos();
+   VisionBox hit=icon.locate(next);
+   long micros=(SystemClock.elapsedRealtimeNanos()-start)/1000;
+   if(hit==null||hit.x!=88||hit.y!=164)throw new AssertionError("Moving icon missed");
+   iconDispatch(host,first,base,next,hit);
+   VisionBox region=hit.nativeBox(next.w,next.h,next.width,next.height);
+   JSONObject detail=gameRequest(2);
+   AgentService.encodeRegion(bitmap,detail,region);
+   if(detail.getInt("region_x")!=220||detail.getInt("region_y")!=410||detail.getInt("preview_height")!=100)
+    throw new AssertionError("Crop mismatch");
+   JSONArray content=Observation.content(second);
+   if(!next.patch(base,content))throw new AssertionError("Missing image patch");
+   JSONArray rect=new JSONObject(content.getJSONObject(0).getString("text")).getJSONArray("changed_rect");
+   String url=content.getJSONObject(1).getString("image_url");
+   int bytes=url.length()-url.indexOf(',')-1;
+   if(rect.getInt(0)>80||rect.getInt(1)>160||rect.getInt(0)+rect.getInt(2)<128||rect.getInt(1)+rect.getInt(3)<204)
+    throw new AssertionError("Delta excluded changed pixels");
+   if(next.changes(next)!=null||next.patch(base,Observation.content(new JSONObject())))throw new AssertionError("Unexpected patch");
+   if(AgentService.encodeFrame(bitmap,gameRequest(2),true,true).changes(base)!=null)throw new AssertionError("Skipped frame");
+   GameFrame other=AgentService.encodeFrame(bitmap,gameRequest(1).put("package","other.game"),true,true);
+   if(other.changes(base)!=null||icon.locate(other)!=null)throw new AssertionError("Cross-app image reuse");
+   symbol(canvas,600,800);
+   if(icon.locate(AgentService.encodeFrame(bitmap,gameRequest(1),true,true))!=null)throw new AssertionError("Duplicate icon");
+   bitmap.eraseColor(Color.WHITE);
+   GameFrame flat=AgentService.encodeFrame(bitmap,gameRequest(1),true,true);
+   if(flat.changes(base)!=null||icon.locate(flat)!=null||new GameFrame.Icon(flat,tool).locate(flat)!=null)
+    throw new AssertionError("Unreliable image accepted");
+   JSONObject full=gameRequest(1);AgentService.encodeFrame(bitmap,full,true,false);
+   if(full.has("preview_width")||full.has("game_preview"))throw new AssertionError("Native follow-up scaled");
+   return "Game Base64 chars 1024="+regular.getString("image").length()+" 640="+first.getString("image").length()
+     +" patch="+bytes+" native crop="+detail.getString("image").length()+" match="+micros+" us\n";
+  }finally{bitmap.recycle();}
  }
  // Use the same generated pixels for the view and the request. Never upload a device screenshot.
  String livePixels(Activity host)throws Exception{

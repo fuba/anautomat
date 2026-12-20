@@ -21,6 +21,10 @@ final class PlannerAction {
  }
 
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
+  String kind=action.getString("type");
+  if(kind.equals("inspect_region")||kind.equals("tap_icon"))return VisionBox.validate(action,observation);
+  if(observation.has("region_x")&&!java.util.Arrays.asList("tap","swipe","long_press","wait","inspect_screen","done","blocked","ask_user").contains(kind))
+   throw new IOException("Request the full screen before using this tool");
   Object finish=action.remove("finish_when");
   if("screen_loop".equals(action.optString("type"))&&action.optInt("steps")>16){
    String count=String.valueOf(action.optInt("steps"));
@@ -79,9 +83,9 @@ final class PlannerAction {
    Protocol.validateAction(action,pw,ph);
    if(tool.equals("macro")){
     JSONArray ops=action.getJSONArray("actions");
-    for(int i=0;i<ops.length();i++)mapGesture(ops.getJSONObject(i),pw,ph,width,height);
+    for(int i=0;i<ops.length();i++)mapGesture(ops.getJSONObject(i),pw,ph,width,height,observation);
    }else{
-    mapGesture(action,pw,ph,width,height);
+    mapGesture(action,pw,ph,width,height,observation);
     String pkg=observation.optString("package","");
     if(MacroPlan.gestureDuration(action)>0&&!pkg.isEmpty()&&!pkg.equals("null"))action.put("expect_package",pkg);
    }
@@ -104,10 +108,15 @@ final class PlannerAction {
   return action;
  }
 
- private static void mapGesture(JSONObject op,int pw,int ph,int width,int height)throws Exception{
+ private static void mapGesture(JSONObject op,int pw,int ph,int width,int height,JSONObject screen)throws Exception{
   String type=op.getString("type");
   if(!type.equals("tap")&&!type.equals("long_press")&&!type.equals("swipe"))return;
   for(String suffix:type.equals("swipe")?new String[]{"","2"}:new String[]{""}){
+   if(screen.has("region_x")){
+    op.put("x"+suffix,screen.getInt("region_x")+op.getDouble("x"+suffix));
+    op.put("y"+suffix,screen.getInt("region_y")+op.getDouble("y"+suffix));
+    continue;
+   }
    op.put("x"+suffix,Math.min(width-1,(int)Math.floor((op.getDouble("x"+suffix)+0.5)*width/pw)));
    op.put("y"+suffix,Math.min(height-1,(int)Math.floor((op.getDouble("y"+suffix)+0.5)*height/ph)));
   }
@@ -180,7 +189,24 @@ final class PlannerAction {
  }
 
  static JSONObject schema(boolean code,boolean inspect)throws JSONException{
+  return schema(code,inspect,false,false);
+ }
+ static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop)throws JSONException{
   JSONArray variants=primitives(false);
+  if(crop){
+   variants=new JSONArray().put(coordinates(action("tap","long_press"),false))
+       .put(coordinates(action("swipe"),true)).put(action("wait","inspect_screen","done","blocked"))
+       .put(action("ask_user").put("text",field("string")));
+   return strict(new JSONObject().put("action",choice(variants)));
+  }
+  if(game){
+   for(String tool:new String[]{"inspect_region","tap_icon"}){
+    JSONObject fields=action(tool);
+    for(String key:new String[]{"x","y","w","h"})fields.put(key,field("integer"));
+    if(tool.equals("tap_icon"))fields.put("count",field("integer").put("minimum",1).put("maximum",6));
+    variants.put(fields);
+   }
+  }
   java.util.List<String> other=new java.util.ArrayList<>();
   other.add("done");other.add("blocked");
   if(inspect)other.add("inspect_screen");
