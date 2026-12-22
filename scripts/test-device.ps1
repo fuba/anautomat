@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$GameTrials,[switch]$ProjectionTrial,[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -13,13 +13,19 @@ $testClasses=Join-Path $testCompile 'classes';$testDex=Join-Path $testCompile 'd
 New-Item -ItemType Directory -Force $testClasses,$testDex | Out-Null
 $assetArgs=@('-A','tests/benchmark');if(Test-Path build/update-test-assets){$assetArgs+=@('-A','build/update-test-assets')}
 Run "$bt\aapt2.exe" (@('link','-o','build/device-tests/base.apk','--manifest','tests/device/AndroidManifest.xml','-I',"$sdk/platforms/android-36/android.jar")+$assetArgs)
-Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','11','-target','11','-cp',"$sdk/platforms/android-36/android.jar;$appClasses",'-d',$testClasses,'tests/device/src/dev/androiduse/DeviceTests.java','tests/device/src/dev/androiduse/WorkspaceDeviceTests.java','tests/device/src/dev/androiduse/AutomationDeviceTests.java','tests/device/src/dev/androiduse/AutomationFixture.java','tests/device/src/dev/androiduse/AutomationGoalSetup.java','tests/device/src/dev/androiduse/UiTargetTests.java')
+Run "$jdk\bin\javac.exe" @('-encoding','UTF-8','-source','11','-target','11','-cp',"$sdk/platforms/android-36/android.jar;$appClasses",'-d',$testClasses,'tests/device/src/dev/androiduse/DeviceTests.java','tests/device/src/dev/androiduse/WorkspaceDeviceTests.java','tests/device/src/dev/androiduse/AutomationDeviceTests.java','tests/device/src/dev/androiduse/AutomationFixture.java','tests/device/src/dev/androiduse/AutomationGoalSetup.java','tests/device/src/dev/androiduse/GameTrials.java','tests/device/src/dev/androiduse/UiTargetTests.java')
 Run "$jdk\bin\jar.exe" @('cf','build/device-tests/classes.jar','-C',$testClasses,'.')
 Run "$bt\d8.bat" @('--lib',"$sdk/platforms/android-36/android.jar",'--min-api','30','--output',$testDex,'build/device-tests/classes.jar')
 Run "$jdk\bin\jar.exe" @('uf','build/device-tests/base.apk','-C',$testDex,'classes.dex')
 Run "$bt\zipalign.exe" @('-f','4','build/device-tests/base.apk','build/device-tests/aligned.apk')
 Run "$bt\apksigner.bat" @('sign','--ks','build/debug.keystore','--ks-pass','pass:android','--out','build/device-tests/tests.apk','build/device-tests/aligned.apk')
 Run "$sdk\platform-tools\adb.exe" @('-s',$Serial,'install','-r','build/device-tests/tests.apk')
+if($GameTrials){
+ $output=& "$sdk/platform-tools/adb.exe" -s $Serial shell am instrument -w -e trials true dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output
+ if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'PASS: game trials'){throw 'Game trials failed'}
+ return
+}
 if($LivePixels -or $ReversePixels){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
  $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e pixels true -e reverse $ReversePixels.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
@@ -41,9 +47,9 @@ if($LiveReact){
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Live branch plan ms='){throw 'Live branch benchmark failed'}
  return
 }
-if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch){
+if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch -or $ProjectionTrial){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
- if($BoundDispatch){
+ if($BoundDispatch -or $ProjectionTrial){
   $adb="$sdk\platform-tools\adb.exe"
   $service='dev.androiduse/dev.androiduse.AgentService'
   function Restore-TestAccessibility {
@@ -61,21 +67,23 @@ if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch){
   # Instrumentation restarts the target process, leaving the test service marked crashed.
   $log=New-TemporaryFile
   try{
-   $test=Start-Process -FilePath $adb -ArgumentList "-s $Serial shell am instrument -w -e dispatch true -e offline true -e bound true dev.androiduse.tests/dev.androiduse.UiTargetTests" -WindowStyle Hidden -PassThru -RedirectStandardOutput $log.FullName
+   $extra=if($ProjectionTrial){"-e projection true"}else{"-e dispatch true -e offline true -e bound true"}
+   $test=Start-Process -FilePath $adb -ArgumentList "-s $Serial shell am instrument -w $extra dev.androiduse.tests/dev.androiduse.UiTargetTests" -WindowStyle Hidden -PassThru -RedirectStandardOutput $log.FullName
    Start-Sleep -Milliseconds 2100
    Restore-TestAccessibility
-   if(!$test.WaitForExit(30000)){throw 'Dispatch timed out'}
+   if(!$test.WaitForExit(160000)){throw 'Dispatch timed out'}
    $output=Get-Content -LiteralPath $log.FullName
    if($test.ExitCode -ne 0){throw 'Instrumentation failed'}
   }finally{
-   Remove-Item -LiteralPath $log.FullName
+   if(!$test -or $test.HasExited){Remove-Item -LiteralPath $log.FullName}
    Restore-TestAccessibility
   }
  }else{
   $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e dispatch true -e offline $OfflineDispatch.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
  }
  $output
- if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Dispatch verified'){throw 'Dispatch failed'}
+ $expected=if($ProjectionTrial){'Projection verified'}else{'Dispatch verified'}
+ if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch $expected){throw 'Dispatch failed'}
  return
 }
 if($LiveSurvey -or $SequentialSurvey -or $OfflineSurvey){

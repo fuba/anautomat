@@ -220,4 +220,10 @@
  <string name="more_runs">さらに表示</string>
  <string name="instruction_saved">再開時に指示を反映します</string>
  <string name="reconnect">再サインイン</string>
+ <string name="game_title">ゲーム操作</string>
+ <string name="game_notice">%1$s の画面を取得し、最大%2$d秒間自動タップします。自動操作が許可されたゲームでのみ使用してください。フローティングメニューを開くと操作が中断されます。</string>
+ <string name="game_advice">ゲームの数値情報をDecisions APIに送って判断を補助する（APIキー使用・毎秒最大2回の従量課金）</string>
+ <string name="game_start">画面取得を開始</string>
+ <string name="game_stop">操作を停止</string>
+ <string name="game_ended">画面取得を停止しました</string>
 </resources>

@@ -18,7 +18,7 @@ public class AgentService extends AccessibilityService {
  SandboxClient sandbox;MacroExecution macro;String sandboxTrace="",macroTrace="";JSONObject sandboxState=new JSONObject(),lastObservation=new JSONObject();int screenWidth,screenHeight;
  Handler handler=new Handler(); volatile boolean running=false;boolean paused=false,limitReached=false; final StepBudget budget=new StepBudget();final InferenceRetry retries=new InferenceRetry(); volatile int generation=0;int step=0; String goal=""; JSONArray history=new JSONArray(); FloatingMenu floating; UsageMeter meter=new UsageMeter(); DirectPlanner planner;
  protected void onServiceConnected(){tickerState.update(liveText,android.os.SystemClock.uptimeMillis(),false);instance=this;status=I18n.text(AgentService.this,"accessibility_connected");if(floating==null)floating=new FloatingMenu(this);}
- public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,reading=floating.reading(),concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(reading)floating.showLog(true);if(concealed)floating.conceal();}
+ public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);if(gameSession!=null)gameSession.interrupt();closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,reading=floating.reading(),concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(reading)floating.showLog(true);if(concealed)floating.conceal();}
  WebOverlay web;
  void closeWeb(){if(web!=null)web.close();}
  PendingObservation pendingObservation;
@@ -87,6 +87,8 @@ public class AgentService extends AccessibilityService {
  }
  public void onAccessibilityEvent(AccessibilityEvent e){
   boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+  if(gameSession!=null&&gameSession.ready&&window&&e.getPackageName()!=null
+      &&!gameSession.pkg.contentEquals(e.getPackageName())&&!gameSession.safe())gameSession.interrupt();
   if(web!=null&&window)web.changed();
   if(macro!=null&&(window||e.getEventType()==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED||e.getEventType()==AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED))macro.changed();
   PendingObservation pending=pendingObservation;
@@ -197,6 +199,7 @@ public class AgentService extends AccessibilityService {
  volatile boolean wantImage;
  private volatile GameFrame gameFrame;
  GameFrame.Icon icon;
+ GameSession gameSession;
  private VisionBox region;
 
  private void endIcon(String status){
@@ -558,6 +561,15 @@ public class AgentService extends AccessibilityService {
    if(!type.equals("ask_user")&&!type.equals("done")&&!type.equals("blocked"))message("action",a.optString("reason"));
    log(type+" • "+a.optString("reason"));remember(a);
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
+   if(type.equals("play_game")){
+    if(gameFrame==null||!AutomationSettings.codeEnabled(this)||gameSession!=null){
+     replan(id,"action_failed",failure(type,"failed","Game capture unavailable"));return;
+    }
+    GameSession session=new GameSession(this,a,id,gameFrame.pkg);
+    gameSession=session;
+    session.request();
+    return;
+   }
    if(type.equals("inspect_screen")){wantImage=true;observe(id);return;}
    if(type.equals("inspect_region")||type.equals("tap_icon")){
     if(gameFrame==null){observe(id);return;}
@@ -830,6 +842,7 @@ public class AgentService extends AccessibilityService {
   if(pendingObservation!=null){handler.removeCallbacks(pendingObservation);pendingObservation=null;}
  }
  void cancelAutomation(String reason){
+  if(gameSession!=null)gameSession.cancel();
   endIcon("cancelled");region=null;gameFrame=null;wantImage=false;
   endLoop();clearPendingObservation();
   if(sandbox!=null){SandboxClient old=sandbox;sandbox=null;old.cancel();try{JSONObject result=new JSONObject().put("type","tool_result").put("tool","run_code").put("status","cancelled").put("error",reason);remember(result);if(!sandboxTrace.isEmpty())archive().artifact(sandboxTrace+".result.json","application/json",result.toString());}catch(JSONException ignored){}sandboxTrace="";}if(macro!=null){MacroExecution old=macro;macro=null;JSONObject result=old.cancel(reason);remember(result);if(!macroTrace.isEmpty())archive().artifact(macroTrace+".execution.json","application/json",result.toString());macroTrace="";}if(floating!=null)floating.reveal();}

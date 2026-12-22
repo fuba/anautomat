@@ -1,0 +1,56 @@
+package dev.androiduse;
+
+import android.app.*;
+import android.content.*;
+import android.media.projection.*;
+import android.os.*;
+import android.view.*;
+import android.widget.*;
+
+public final class GameConsent extends Activity {
+ GameSession session;
+ boolean handedOff,advice;
+ protected void onCreate(Bundle state){
+  super.onCreate(state);
+  AgentService agent=AgentService.instance;
+  session=agent==null?null:agent.gameSession;
+  if(session==null||!session.matches(getIntent())||state!=null){finish();return;}
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  LinearLayout page=Ui.column(this);int p=Ui.dp(this,24);page.setPadding(p,p,p,p);
+  page.addView(Ui.text(this,I18n.text(this,"game_title"),22,Ui.TEXT,true));Ui.gap(page,16);
+  page.addView(Ui.text(this,I18n.text(this,"game_notice",session.pkg,session.seconds),16,Ui.TEXT,false));
+  CheckBox api=new CheckBox(this);
+  if(session.plan.optBoolean("advice")&&Connections.get(this).apiSelected()){
+   api.setText(I18n.text(this,"game_advice"));api.setTextColor(Ui.TEXT);page.addView(api);
+  }
+  Ui.gap(page,20);
+  Button start=Ui.button(this,I18n.text(this,"game_start"),true,()->{
+   if(!session.active()){finish();return;}
+   advice=api.isChecked();
+   try{
+   MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);
+   Intent prompt=Build.VERSION.SDK_INT>=34?manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()):manager.createScreenCaptureIntent();
+   startActivityForResult(prompt,1);
+   }catch(RuntimeException unavailable){session.interrupt();finish();}
+  });
+  start.setFilterTouchesWhenObscured(true);
+  page.addView(start);Ui.gap(page,8);
+  page.addView(Ui.button(this,getString(android.R.string.cancel),false,this::finish));
+  ScrollView scroll=new ScrollView(this);scroll.addView(page);setContentView(scroll);
+ }
+ protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(result==RESULT_OK&&data!=null&&session!=null&&session.active()){
+   try{
+    startForegroundService(new Intent(this,GameCapture.class).putExtra("session",session.token)
+       .putExtra("grant",data).putExtra("advice",advice));
+    handedOff=true;
+   }catch(RuntimeException denied){session.interrupt();}
+  }
+  finish();
+ }
+ protected void onDestroy(){
+  if(!handedOff&&session!=null&&session.matches(getIntent())&&session.active())session.interrupt();
+  super.onDestroy();
+ }
+}

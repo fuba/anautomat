@@ -2,6 +2,26 @@
 
 anautomat writes short Starlark programs on the Android device and executes batches of device operations without a model request between each operation. The APK contains the interpreter; no PC bridge, on-device compiler or runtime download is needed.
 
+## Real-time obstacle controls (experimental)
+
+For authorized offline play, open the game first and enable code execution. Try “Play this flight obstacle course for 30 seconds using play_game. The player is orange #ffb000 and the gates are blue #0080ff.” The tool is offered on game previews only. It needs a distinct player color, solid obstacles, a full-screen playfield and predictable control positions. It does not support arbitrary games or automatically read scores.
+
+The planner supplies a Starlark controller, two RGB colors, a duration of 1–90 seconds and a mode. Review the target package and approve Android screen sharing for each session. The default display is captured at a maximum long edge of 320 pixels. The host samples at most one frame every 28 ms and drops work when busy. Android may deliver fewer frames. Frames stay local during the controller loop. Normal planner observations before and after the loop can include screenshots.
+
+Each call to `def main():` receives an immutable `screen` dictionary with elapsed `ms`, `dt`, `x`, `y` and vertical speed `vy`. Position units are thousandths of the corresponding dimension. Velocities are per second. The controller uses a separate 8 KiB state dictionary within one isolated process per session. It must return a string. Queued UI operations are rejected.
+
+- Flight mode reports the nearest detected wall column `front`, its velocity `vx` and opening limits `top` and `bottom`. Return `JUMP` for a short center tap.
+- Orbit mode reports clockwise `angle` and `omega` in degrees and degrees per second. The 72 `rays` start at the player direction and increase clockwise by five degrees. Each gives clearance in thousandths of the inscribed radius, with 1000 for clear. Return `LEFT` or `RIGHT` for a 68 ms press on the corresponding side.
+- Either mode can return `WAIT` or `STOP`. The host rejects stale taps after 100 ms from frame acquisition. Opening the floating menu interrupts this mode. A pause, app change, capture revocation or configuration change ends the session. A dispatched gesture can finish. Re-entry requires fresh permission.
+
+With an API key selected and a planner request for advice, a separate unchecked consent box enables [Decisions API](https://developers.openai.com/api/docs/guides/decisions/) calls using GPT-6 Luna. Each call can incur charges. Only numeric sensor readings and fixed labels are supplied as evidence, up to two calls per second. The local loop does not wait. A successful choice may appear once in `screen.get("advice")` with sample age `age` in milliseconds. Suggestions older than 400 ms are discarded. For `JUMP_200` or `JUMP_350` subtract age from the indicated delay and ignore expired choices. A request failure disables advice for that session.
+
+### Validation
+
+Run `./scripts/test-device.ps1 -GameTrials` for two deterministic, simulated 30 Hz courses. The test uses real isolated Starlark, generated frames and hand-written policies. On AndroidUse_Test, flight passed 100 gates in 3,000 ticks with 14 ms median and 73 ms p95. Orbit passed 30 gates over 1,800 ticks with 13 ms median and 67 ms p95. These are sensor-to-script timings. The simulations advance one tick per response and exclude projection, real touch dispatch, network and model planning.
+
+On the dedicated emulator only, run `./scripts/test-device.ps1 -ProjectionTrial` for a 12-second interactive flight fixture. Enable only anautomat accessibility, keep the device unlocked and grant capture when prompted. The trial exercises capture and jumps without cloud inference. It checks touch delivery, not game completion.
+
 ## Connection speed
 
 At run start and resume the planner starts connecting while Android dismisses the composer and captures the screen. Preparation sends no inference request. Network resources are closed off the UI thread.

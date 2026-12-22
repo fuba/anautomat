@@ -220,4 +220,10 @@
  <string name="more_runs">More runs</string>
  <string name="instruction_saved">Instruction saved for resume</string>
  <string name="reconnect">Sign in again</string>
+ <string name="game_title">Game controls</string>
+ <string name="game_notice">Allow screen capture and automatic taps in %1$s for up to %2$d seconds? Use only in games that permit automation. Open the floating menu to interrupt controls.</string>
+ <string name="game_advice">Ask Decisions API for advice using numeric game data (API key, up to 2 paid requests per second)</string>
+ <string name="game_start">Start capture</string>
+ <string name="game_stop">Stop controls</string>
+ <string name="game_ended">Screen capture stopped</string>
 </resources>

@@ -8,6 +8,32 @@ import android.widget.*;
 /** A standalone, offline target for real accessibility/LLM tests, never shipped in anautomat. */
 public final class AutomationFixture extends Activity {
  public void onCreate(Bundle state){super.onCreate(state);LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(36,64,36,36);layout.setBackgroundColor(0xfff7f7f5);
+  if(getIntent().getBooleanExtra("flight",false)){
+   getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+   setContentView(new android.view.View(this){
+    final android.graphics.Paint paint=new android.graphics.Paint();
+    long start=android.os.SystemClock.uptimeMillis(),last=start;
+    float y=.50f,v;
+    int jumps;
+    public boolean onTouchEvent(android.view.MotionEvent event){
+     if(event.getActionMasked()==0){v=-.54f;jumps++;setContentDescription("Jumps "+jumps);}
+     return true;
+    }
+    protected void onDraw(android.graphics.Canvas c){
+     long now=android.os.SystemClock.uptimeMillis();
+     float dt=Math.min(.05f,(now-last)/1000f);last=now;
+     y+=v*dt;v+=2.4f*dt;if(y>.78f){y=.78f;v=0;}
+     int w=getWidth(),h=getHeight();c.drawColor(0xff101020);
+     float front=w*(.85f-.5f*((now-start)%1200)/1200f);
+     paint.setColor(0xff0080ff);
+     c.drawRect(front,0,front+w*.08f,h*.34f,paint);c.drawRect(front,h*.66f,front+w*.08f,h,paint);
+     paint.setColor(0xffffb000);c.drawCircle(w*.24f,h*y,w*.03f,paint);
+     paint.setColor(0xffffffff);paint.setTextSize(44);c.drawText("Jumps "+jumps,40,160,paint);
+     postInvalidateOnAnimation();
+    }
+   });
+   return;
+  }
   TextView title=new TextView(this);title.setText("Starlark + macro test");title.setTextColor(0xff161616);title.setTextSize(26);layout.addView(title);
   TextView instruction=new TextView(this);instruction.setText("Compute the sum of squares from 1 through 100 in Starlark. Enter the result, then verify.");instruction.setTextColor(0xff161616);instruction.setTextSize(18);layout.addView(instruction);
   if(getIntent().getBooleanExtra("vision",false)){

@@ -22,6 +22,18 @@ final class PlannerAction {
 
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
   String kind=action.getString("type");
+  if(kind.equals("play_game")){
+   if(!observation.optBoolean("game_preview")||observation.has("region_x")||action.length()!=7
+      ||!(action.get("reason") instanceof String)||!(action.get("seconds") instanceof Integer)
+      ||action.getInt("seconds")<1||action.getInt("seconds")>90
+      ||!(action.get("code") instanceof String)||action.getString("code").trim().isEmpty()
+      ||action.getString("code").length()>8192||!(action.get("advice") instanceof Boolean)
+      ||!java.util.Arrays.asList("flight","orbit").contains(action.getString("mode"))
+      ||!(action.get("colors") instanceof JSONArray)||action.getJSONArray("colors").length()!=2)
+     throw new IOException("Invalid game controller");
+   for(int i=0;i<2;i++)if(!action.getJSONArray("colors").getString(i).matches("#[0-9A-Fa-f]{6}"))throw new IOException("Use #RRGGBB");
+   return action;
+  }
   if(kind.equals("inspect_region")||kind.equals("tap_icon"))return VisionBox.validate(action,observation);
   if(observation.has("region_x")&&!java.util.Arrays.asList("tap","swipe","long_press","wait","inspect_screen","done","blocked","ask_user").contains(kind))
    throw new IOException("Request the full screen before using this tool");
@@ -192,6 +204,9 @@ final class PlannerAction {
   return schema(code,inspect,false,false);
  }
  static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop)throws JSONException{
+  return schema(code,inspect,game,crop,false);
+ }
+ static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime)throws JSONException{
   JSONArray variants=primitives(false);
   if(crop){
    variants=new JSONArray().put(coordinates(action("tap","long_press"),false))
@@ -200,6 +215,10 @@ final class PlannerAction {
    return strict(new JSONObject().put("action",choice(variants)));
   }
   if(game){
+   if(realtime)variants.put(action("play_game").put("seconds",field("integer").put("minimum",1).put("maximum",90))
+      .put("colors",field("array").put("minItems",2).put("maxItems",2).put("items",field("string")))
+      .put("mode",field("string").put("enum",new JSONArray().put("flight").put("orbit")))
+      .put("code",field("string")).put("advice",field("boolean")));
    for(String tool:new String[]{"inspect_region","tap_icon"}){
     JSONObject fields=action(tool);
     for(String key:new String[]{"x","y","w","h"})fields.put(key,field("integer"));

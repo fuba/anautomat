@@ -243,7 +243,7 @@ def policy(data):
             raise ValueError("Sensitive app data must not be backed up or sent over cleartext")
     if app.get(namespace + "debuggable", "false") != "false":
         raise ValueError("Release manifest must not be debuggable")
-    allowed = {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.POST_NOTIFICATIONS", "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.RECEIVE_BOOT_COMPLETED"}
+    allowed = {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION", "android.permission.POST_NOTIFICATIONS", "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.RECEIVE_BOOT_COMPLETED"}
     if {i.get(namespace + "name") for i in manifest.findall("uses-permission")} != allowed:
         raise ValueError("Review new Android permissions before changing the policy")
     for node in app:

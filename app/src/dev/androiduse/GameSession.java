@@ -1,0 +1,151 @@
+package dev.androiduse;
+
+import android.accessibilityservice.*;
+import android.content.*;
+import android.graphics.*;
+import android.os.*;
+import android.view.accessibility.AccessibilityNodeInfo;
+import org.json.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** A short, consented session. Only the Android host chooses where to touch. */
+class GameSession {
+ static final String HELP=" For explicit user requests to play an authorized offline obstacle game use play_game. Never for online competition, menus, purchases or rewards. Choose seconds 1-90, colors [player, obstacles] as distinct solid #RRGGBB, mode flight (tap to rise) or orbit (hold left/right). Write Starlark code def main(): called on each valid frame. No imports, ui or macro. Return only a string WAIT, STOP, JUMP (flight center tap), LEFT or RIGHT (orbit short press). Use state dict across frames. screen is a dict with ms elapsed, dt in ms, x,y in thousandths from top left, vy per second positive down. Flight has front x of nearest obstacle, vx, top and bottom of gap. Predict y with velocity, use a jump cooldown. Orbit has clockwise angle in degrees from right, omega degrees/sec and rays[0..71] distance to obstacles relative to player every 5 degrees clockwise (1000 clear). Prefer open corridors. Optional advice=true requests numeric-only Decisions API help. screen.get('advice','') and age in ms are optional, continue locally if absent. JUMP_200 or JUMP_350 means schedule relative to sample time, subtract age and discard expired suggestions. No automatic retry after consent denial. Inspect result and adapt code after failure.";
+ final AgentService agent;
+ final JSONObject plan;
+ final int id,width,height,seconds;
+ final String pkg,token=java.util.UUID.randomUUID().toString();
+ final boolean orbit;
+ final GameSensors sensors;
+ final GameBrain brain;
+ final AtomicBoolean pending=new AtomicBoolean();
+ volatile boolean ready;
+ GameCapture capture;
+ GameAdvice advice;
+ long lost=-1,started,first,lastTap=-1000,lastValid;
+ int frames,decisions,taps,stale;
+ boolean touching;
+ final java.util.ArrayList<Long> latency=new java.util.ArrayList<>();
+ final Runnable timeout=()->finish("duration");
+ final Runnable consentTimeout=this::interrupt;
+ GameSession(AgentService agent,JSONObject plan,int id,String pkg)throws Exception{
+  this.agent=agent;this.id=id;this.plan=plan;this.pkg=pkg;
+  seconds=plan.getInt("seconds");orbit="orbit".equals(plan.getString("mode"));
+  double scale=320.0/Math.max(agent.screenWidth,agent.screenHeight);
+  width=Math.max(1,(int)Math.round(agent.screenWidth*scale));height=Math.max(1,(int)Math.round(agent.screenHeight*scale));
+  JSONArray colors=plan.getJSONArray("colors");
+  sensors=new GameSensors(Color.parseColor(colors.getString(0)),Color.parseColor(colors.getString(1)),orbit);
+  brain=new GameBrain(this);
+ }
+ boolean active(){return agent.gameSession==this&&agent.running&&agent.generation==id;}
+ boolean matches(Intent i){return token.equals(i.getStringExtra("session"));}
+ void request(){
+  try{
+   if(!safe()){interrupt();return;}
+   agent.archive().recordCode(agent.step,plan);
+   agent.closeWeb();
+   if(agent.floating!=null)agent.floating.close();
+   agent.handler.postDelayed(consentTimeout,90000);
+   agent.startActivity(new Intent(agent,GameConsent.class).putExtra("session",token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }catch(Exception e){interrupt();}
+ }
+ boolean safe(){
+  try{
+   AccessibilityNodeInfo root=agent.getRootInActiveWindow();
+   if(root==null||root.getPackageName()==null||!pkg.contentEquals(root.getPackageName())||!AutomationSettings.codeEnabled(agent))return false;
+   Rect bounds=new Rect();root.getBoundsInScreen(bounds);
+   if(!bounds.contains(agent.screenWidth/4,agent.screenHeight/2)||!bounds.contains(agent.screenWidth*3/4,agent.screenHeight/2))return false;
+   JSONArray nodes=new JSONArray();agent.tree(root,nodes,0);
+   return GameFrame.eligible(new JSONObject().put("package",pkg).put("nodes",nodes),true);
+  }catch(Exception e){return false;}
+ }
+ void start(GameCapture service,boolean allow){
+  capture=service;agent.handler.removeCallbacks(consentTimeout);
+  if(allow&&plan.optBoolean("advice")&&Connections.get(agent).apiSelected())advice=new GameAdvice(this);
+  first=SystemClock.uptimeMillis();awaitReturn();
+ }
+ void awaitReturn(){
+  if(!active())return;
+  long now=SystemClock.uptimeMillis();
+  if(!safe()){
+   if(now-first>4500){interrupt();return;}
+   agent.handler.postDelayed(this::awaitReturn,100);return;
+  }
+  try{
+   brain.start();if(!active())return;
+   started=lastValid=now;ready=true;
+   agent.handler.postDelayed(timeout,seconds*1000L);check();
+  }catch(Exception e){finish("Controller unavailable");}
+ }
+ void check(){
+  if(!active())return;
+  if(!safe()){interrupt();return;}
+  if(SystemClock.uptimeMillis()-lastValid>2200){finish("Tracking lost");return;}
+  agent.handler.postDelayed(this::check,200);
+ }
+ void frame(JSONObject sensor,long now){
+  pending.set(false);
+  if(!active()||!ready)return;
+  frames++;
+  if(!sensor.optBoolean("valid")){lost=now;return;}
+  if(brain.busy||brain.worker==null||SystemClock.uptimeMillis()-now>90)return;
+  if(!safe()){interrupt();return;}
+  try{
+   lastValid=now;
+   if(advice!=null)advice.advise(sensor,now);
+   decisions++;brain.evaluate(sensor,now);
+  }catch(Exception e){finish("Frame rejected");}
+ }
+ void act(String action,long time){
+  if(!active())return;
+  if(action.equals("STOP")){finish("controller stopped");return;}
+  if(action.equals("WAIT"))return;
+  if(orbit?!action.equals("LEFT")&&!action.equals("RIGHT"):!action.equals("JUMP")){finish("Unexpected controller choice");return;}
+  long now=SystemClock.uptimeMillis();
+  if(touching||now-lastTap<(orbit?75:110))return;
+  if(agent.budget.exhausted(GoalSettings.limit(agent))){agent.reachLimit();return;}
+  if(!safe()){interrupt();return;}
+  long age=SystemClock.uptimeMillis()-time;
+  if(time<=lost||age>100){stale++;return;}
+  int x=agent.screenWidth*(orbit?(action.equals("LEFT")?1:3):2)/4,y=agent.screenHeight/2;
+  if(agent.floating!=null){
+   Rect b=new Rect();agent.floating.bubble.getGlobalVisibleRect(b);
+   int[] pos=new int[2];agent.floating.bubble.getLocationOnScreen(pos);
+   b.offsetTo(pos[0],pos[1]);
+   if(b.contains(x,y)){finish("Move floating button");return;}
+  }
+  Path path=new Path();path.moveTo(x,y);
+  GestureDescription g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,orbit?68:32)).build();
+  touching=true;lastTap=now;latency.add(age);
+  if(!agent.dispatchGesture(g,new AccessibilityService.GestureResultCallback(){
+   public void onCompleted(GestureDescription g){touching=false;taps++;}
+   public void onCancelled(GestureDescription g){if(active())finish("Gesture cancelled");}
+  },null)){finish("Gesture rejected");return;}
+  agent.step++;agent.budget.consume();
+ }
+ void interrupt(){if(active())agent.pauseGoal(I18n.text(agent,"game_ended"));}
+ void cancel(){end("interrupted");}
+ void finish(String reason){
+  if(!active())return;
+  if(!safe()){interrupt();return;}
+  end(reason);agent.observe(id);
+ }
+ void end(String reason){
+  if(agent.gameSession!=this)return;
+  agent.gameSession=null;ready=false;
+  agent.handler.removeCallbacks(timeout);agent.handler.removeCallbacks(consentTimeout);
+  if(advice!=null)advice.close();
+  brain.close();
+  if(capture!=null)capture.stopSelf();
+  try{
+   java.util.Collections.sort(latency);
+   JSONObject result=new JSONObject().put("type","tool_result").put("tool","play_game").put("status",reason)
+    .put("frames",frames).put("evaluations",decisions).put("completed",taps).put("in_flight",touching)
+    .put("elapsed_ms",started==0?0:SystemClock.uptimeMillis()-started).put("stale",stale);
+   if(!latency.isEmpty())result.put("dispatch_p50_ms",latency.get((latency.size()-1)/2))
+     .put("dispatch_p95_ms",latency.get((latency.size()*95-1)/100));
+   if(advice!=null)result.put("api_calls",advice.calls).put("timely",advice.accepted).put("api_failed",advice.failed);
+   agent.remember(result);agent.log(result.toString());
+  }catch(JSONException ignored){}
+ }
+}

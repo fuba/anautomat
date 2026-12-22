@@ -97,6 +97,17 @@ public final class ProtocolTest {
  static void gameTests()throws Exception{
   JSONObject screen=new JSONObject("{package:example.game,width:900,height:1600,preview_width:360,preview_height:640,game_preview:true,vision:'image',goal:'Tap star 3 times'}");
   String schema=PlannerAction.schema(false,true,true,false).toString();
+  check(!schema.contains("play_game")&&PlannerAction.schema(false,true,true,false,true).toString().contains("play_game"));
+  JSONObject play=new JSONObject("{type:play_game,reason:'Course',seconds:60,colors:['#ffb000','#0080ff'],mode:flight,code:'def main(): return 1',advice:false}");
+  JSONObject session=new JSONObject().put("action",play);
+  check(PlannerAction.decode(session.toString(),screen).getInt("seconds")==60);
+  reject(()->PlannerAction.decode(session.toString(),new JSONObject(screen.toString()).put("region_x",0)));
+  reject(()->PlannerAction.decode(session.toString(),new JSONObject(screen.toString()).put("game_preview",false)));
+  for(Object invalid:new Object[]{0,91,2.5,"60",JSONObject.NULL}){
+   play.put("seconds",invalid);reject(()->PlannerAction.decode(session.toString(),screen));
+  }
+  play.put("seconds",10).put("mode","arbitrary");
+  reject(()->PlannerAction.decode(session.toString(),screen));
   check(schema.contains("tap_icon")&&schema.contains("inspect_region"));
   check(!PlannerAction.schema(false,true).toString().contains("tap_icon"));
   JSONObject tool=new JSONObject("{type:tap_icon,reason:'Star',x:110,y:200,w:60,h:50,count:3}");
