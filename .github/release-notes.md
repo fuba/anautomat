@@ -1,11 +1,12 @@
-## Game screens and live follow-ups
+## Experimental flight and orbit controls
 
-- Game-like screens now use a smaller preview. The agent can request native detail for one area. When only a small part of the screen changes, it can send that patch over an existing connection.
-- For a distinctive game icon, try “Tap the yellow star 3 times.” The phone checks the icon before each tap and stops the sequence if the match becomes ambiguous. Animated backgrounds and small controls can reduce accuracy.
-- Open the latest job log from the floating menu. You can scroll back without losing your place as new entries arrive.
-- Send follow-up instructions from the app or the floating menu during a run. Both views share the draft, and the agent keeps recent instructions in context during longer jobs.
+For offline games that permit automation, open the game, enable code execution and ask anautomat to play a short obstacle course. The planner can generate a Starlark controller that tracks a player and obstacles by color on the phone.
 
-See the [game preview guide and measurements](https://github.com/fuba/anautomat/blob/v1.7.0-beta.4/docs/automation.md#game-previews). The image measurements use a synthetic test screen. Actual speed depends on the game, device, connection and model.
+- Review the target app and approve Android screen sharing for each session of up to 90 seconds. Opening the floating menu interrupts game controls.
+- With an OpenAI API key selected, you can opt into Decisions API advice using numeric game data. This can incur charges of up to two requests per second. The option starts off. Normal planner requests can include screenshots before and after play.
+- The two simulated courses passed with hand-written controllers. Live screen capture, touch delivery in a real game and paid Decisions API calls remain unverified. Use distinct solid colors and expect tracking to fail on complex scenes.
+
+Read the [controls and test results](https://github.com/fuba/anautomat/blob/v1.7.0-beta.5/docs/automation.md#real-time-obstacle-controls-experimental).
 
 ## Install
 
