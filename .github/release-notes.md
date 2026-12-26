@@ -1,12 +1,14 @@
-## Multi-touch controls and short screen clips
+## Screen clips during game actions
 
-- In a game that permits automation, try “Hold right for 900 ms and tap jump twice while moving.” A single gesture can combine 2–5 presses lasting up to 1.5 seconds in total. Experimental flight and orbit controllers can also use fixed button combinations. Review the positions and timings before approving the session.
-- To let the planner watch motion, check the recording box under the Goal input before starting. This option is off by default and resets for each Goal. The planner can request 1–5 seconds at a time. A red dot marks recording. Open the floating menu to interrupt and discard the clip.
-- The app sends timestamped screen images to OpenAI for the next decision. Images can increase API costs. Sampling about every 350 ms can miss fast events. Keep sensitive information off screen. The app records no audio and saves no video file.
+- Check the recording box under the Goal input to send clips to OpenAI for that Goal. The first eligible game preview now records two seconds automatically if the Goal has not already recorded a clip.
+- To review a retry, send “Record the next jump” or “次のジャンプを録画して” using the up arrow. The next eligible tap, long press, swipe or multi-touch gesture in the same app records for two seconds by default. Earlier attempts cannot be recovered. The app does not detect deaths automatically.
+- The floating menu shows recording status beside the step count. The log reports why recording is unavailable or how many frames were attached.
 
-An offline emulator test verified two taps during a continuous hold, frame capture, request assembly and cancellation. Live model interpretation of the clips has not been tested.
+Recording is off by default. Clips contain timestamped screen images sampled about every 350 ms. They can include sensitive information and increase API costs. Open the floating menu during recording to interrupt and discard the clip.
 
-Read the [controls and privacy guide](https://github.com/fuba/anautomat/blob/v1.7.0-beta.6/docs/automation.md#short-screen-clips-for-the-planner).
+The offline emulator trial covered the first preview, a retry after a follow-up, passive recording and cancellation. Live model interpretation remains unverified.
+
+Read the [controls and privacy guide](https://github.com/fuba/anautomat/blob/v1.7.0-beta.7/docs/automation.md#short-screen-clips-for-the-planner).
 
 ## Install
 

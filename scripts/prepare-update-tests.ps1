@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/environment.ps1"
 $env:JAVA_HOME=$jdk
-& "$PSScriptRoot/build.ps1" -Version 1.7.0-beta.7 -VersionCode 1006907
+& "$PSScriptRoot/build.ps1" -Version 1.7.0-beta.8 -VersionCode 1006908
 New-Item -ItemType Directory -Force build/update-test-assets | Out-Null
 Copy-Item build/anautomat.apk build/update-test-assets/same-signer.apk -Force
 if(!(Test-Path build/update-test-wrong.p12)){
