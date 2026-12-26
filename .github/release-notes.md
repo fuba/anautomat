@@ -1,12 +1,12 @@
-## Experimental flight and orbit controls
+## Multi-touch controls and short screen clips
 
-For offline games that permit automation, open the game, enable code execution and ask anautomat to play a short obstacle course. The planner can generate a Starlark controller that tracks a player and obstacles by color on the phone.
+- In a game that permits automation, try “Hold right for 900 ms and tap jump twice while moving.” A single gesture can combine 2–5 presses lasting up to 1.5 seconds in total. Experimental flight and orbit controllers can also use fixed button combinations. Review the positions and timings before approving the session.
+- To let the planner watch motion, check the recording box under the Goal input before starting. This option is off by default and resets for each Goal. The planner can request 1–5 seconds at a time. A red dot marks recording. Open the floating menu to interrupt and discard the clip.
+- The app sends timestamped screen images to OpenAI for the next decision. Images can increase API costs. Sampling about every 350 ms can miss fast events. Keep sensitive information off screen. The app records no audio and saves no video file.
 
-- Review the target app and approve Android screen sharing for each session of up to 90 seconds. Opening the floating menu interrupts game controls.
-- With an OpenAI API key selected, you can opt into Decisions API advice using numeric game data. This can incur charges of up to two requests per second. The option starts off. Normal planner requests can include screenshots before and after play.
-- The two simulated courses passed with hand-written controllers. Live screen capture, touch delivery in a real game and paid Decisions API calls remain unverified. Use distinct solid colors and expect tracking to fail on complex scenes.
+An offline emulator test verified two taps during a continuous hold, frame capture, request assembly and cancellation. Live model interpretation of the clips has not been tested.
 
-Read the [controls and test results](https://github.com/fuba/anautomat/blob/v1.7.0-beta.5/docs/automation.md#real-time-obstacle-controls-experimental).
+Read the [controls and privacy guide](https://github.com/fuba/anautomat/blob/v1.7.0-beta.6/docs/automation.md#short-screen-clips-for-the-planner).
 
 ## Install
 
