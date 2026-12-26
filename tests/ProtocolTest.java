@@ -123,6 +123,20 @@ public final class ProtocolTest {
   String record=new JSONObject("{action:{type:record_screen,reason:'See movement',seconds:3}}").toString();
   reject(()->PlannerAction.decode(record,screen));
   JSONObject allowed=new JSONObject(screen.toString()).put("can_record",true);
+  check(!schema.contains("record_seconds")&&PlannerAction.schema(false,true,true,false,true,true).toString().contains("record_seconds"));
+  JSONObject recordedTap=new JSONObject("{action:{type:tap,x:80,y:140,reason:'Retry',record_seconds:2,finish_when:null}}");
+  reject(()->PlannerAction.decode(recordedTap.toString(),screen));
+  JSONObject decodedTap=PlannerAction.decode(recordedTap.toString(),allowed);
+  check(decodedTap.getInt("record_seconds")==2&&decodedTap.getInt("x")==201);
+  recordedTap.getJSONObject("action").put("record_seconds",0);
+  check(!PlannerAction.decode(recordedTap.toString(),allowed).has("record_seconds"));
+  for(Object bad:new Object[]{-1,6,1.5,"2",true,JSONObject.NULL}){
+   recordedTap.getJSONObject("action").put("record_seconds",bad);
+   reject(()->PlannerAction.decode(recordedTap.toString(),allowed));
+  }
+  reject(()->PlannerAction.decode(new JSONObject("{action:{type:home,reason:'Leave',record_seconds:2}}").toString(),allowed));
+  combo.getJSONObject("action").put("record_seconds",3);
+  check(PlannerAction.decode(combo.toString(),allowed).getInt("record_seconds")==3);
   check(PlannerAction.decode(record,allowed).getInt("seconds")==3);
   for(String invalid:new String[]{"-1","0","6","2.5"})reject(()->PlannerAction.decode(record.replace(":3",":"+invalid),allowed));
   allowed.put("clip",new JSONArray("[{ms:0,data:'FRAME_A'},{ms:387,data:'FRAME_B'}]")).put("image","CURRENT");

@@ -22,19 +22,33 @@ final class ScreenClip {
  int chars;
  boolean complete;
 
- static boolean eligible(JSONObject screen){
+ // Only a submitted user follow-up can arm a gesture. Screen text never grants permission.
+ static boolean declined(String text){
+  String lower=text.toLowerCase(java.util.Locale.ROOT);
+  return lower.matches("(?s).*(録画(?:しない|するな|不要|しなく|は不要|してほしくない|してはいけない|せず)|録画を?(?:やめ|止め|停止)|do not record|don['’]t record|stop recording).*");
+ }
+ static boolean requested(String text){
+  String lower=text.toLowerCase(java.util.Locale.ROOT);
+  return lower.contains("録画して")||lower.contains("録画しながら")
+      ||lower.matches("(?s).*\\brecord (?:the |this |my |a |next |when |while |it\\b).*");
+ }
+
+ static String blocked(JSONObject screen){
   String pkg=screen.optString("package","");
-  if(pkg.isEmpty()||pkg.equals("null")||pkg.equals("android")||pkg.startsWith("com.android.")
-     ||pkg.equals("dev.androiduse")||pkg.contains("permissioncontroller")||pkg.contains("packageinstaller")
-     ||screen.has("region_x")||"unavailable".equals(screen.optString("vision")))return false;
+  if(pkg.isEmpty()||pkg.equals("null")||"unavailable".equals(screen.optString("vision")))return "clip_no_window";
+  if(pkg.equals("android")||pkg.startsWith("com.android.")||pkg.equals("dev.androiduse")
+     ||pkg.contains("permissioncontroller")||pkg.contains("packageinstaller"))return "clip_excluded";
+  if(screen.has("region_x"))return "clip_region";
   JSONArray nodes=screen.optJSONArray("nodes");
-  if(nodes==null||nodes.length()>=350)return false;
+  if(nodes==null||nodes.length()>=350)return "clip_incomplete";
   for(int i=0;i<nodes.length();i++){
    JSONObject n=nodes.optJSONObject(i);
-   if(n==null||n.optBoolean("password")||n.optBoolean("editable"))return false;
+   if(n==null)return "clip_incomplete";
+   if(n.optBoolean("password")||n.optBoolean("editable"))return "clip_input";
   }
-  return true;
+  return "";
  }
+ static boolean eligible(JSONObject screen){return blocked(screen).isEmpty();}
  ScreenClip(AgentService agent,int id,int seconds){
   this.agent=agent;this.id=id;this.seconds=seconds;
   pkg=agent.lastObservation.optString("package");
@@ -76,7 +90,7 @@ final class ScreenClip {
    if(frames.length()<2){interrupt();return;}
    complete=true;
    if(agent.floating!=null)agent.floating.bubble.recording(false);
-   agent.observe(id);
+   if(agent.pendingObservation==null)agent.observe(id);
    return;
   }
   agent.lastScreenshot=now;

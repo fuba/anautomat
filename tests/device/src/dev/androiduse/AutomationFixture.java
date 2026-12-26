@@ -32,6 +32,10 @@ public final class AutomationFixture extends Activity {
      float dt=Math.min(.05f,(now-last)/1000f);last=now;
      y+=v*dt;v+=2.4f*dt;if(y>.78f){y=.78f;v=0;}
      int w=getWidth(),h=getHeight();c.drawColor(0xff101020);
+     if(getIntent().getBooleanExtra("texture",false)){
+      paint.setColor(0xff24243a);
+      for(int x=0;x<w;x+=4)c.drawRect(x,0,x+2,h,paint);
+     }
      float front=w*(.85f-.5f*((now-start)%1200)/1200f);
      paint.setColor(0xff0080ff);
      c.drawRect(front,0,front+w*.08f,h*.34f,paint);c.drawRect(front,h*.66f,front+w*.08f,h,paint);

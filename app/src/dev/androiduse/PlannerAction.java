@@ -16,8 +16,20 @@ final class PlannerAction {
   JSONObject envelope=AutomationJson.object(result,50000);
   if(envelope.length()!=1)throw new IOException("Expected one action");
   JSONObject action=envelope.getJSONObject("action");
-  try{return validate(action,observation);}
+  try{
+   Object seconds=action.remove("record_seconds");
+   if(seconds!=null&&(!observation.optBoolean("can_record")||observation.has("region_x")
+       ||!recordsGesture(action.getString("type"))||!(seconds instanceof Integer)||(int)seconds<0||(int)seconds>5))
+    throw new IOException("Invalid gesture recording");
+   JSONObject decoded=validate(action,observation);
+   if(seconds!=null&&(int)seconds>0)decoded.put("record_seconds",seconds);
+   return decoded;
+  }
   catch(IOException|JSONException e){throw new Rejected(action.optString("type"),e);}
+ }
+
+ static boolean recordsGesture(String type){
+  return type.equals("multi_touch")||type.equals("tap")||type.equals("long_press")||type.equals("swipe");
  }
 
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
@@ -278,6 +290,8 @@ final class PlannerAction {
   for(int i=0;i<variants.length();i++){
    JSONObject fields=variants.getJSONObject(i);
    String type=fields.getJSONObject("type").getJSONArray("enum").getString(0);
+   if(record&&recordsGesture(type))
+    fields.put("record_seconds",field("integer").put("minimum",0).put("maximum",5));
    if(type.equals("tap")||type.equals("tap_target")||type.equals("macro")||type.equals("form"))
     fields.put("finish_when",nullable("string"));
   }

@@ -176,7 +176,8 @@ final class GoalControls extends LinearLayout {
    detail.setText(subtitle);detail.setContentDescription(subtitle);
    return;
   }
-  detail.setText(I18n.text(context,state)+(service==null?"":I18n.text(context,"step_status",service.step)+(service.usage().isEmpty()?"":"\n"+service.usage()))+(message.isEmpty()?"":"\n"+message));
+  String recording=active?" • "+I18n.text(context,service.recordingState()):"";
+  detail.setText(I18n.text(context,state)+(service==null?"":I18n.text(context,"step_status",service.step)+recording+(service.usage().isEmpty()?"":"\n"+service.usage()))+(message.isEmpty()?"":"\n"+message));
  }
  private void updateSubmit(){
   Connections config=Connections.get(getContext());

@@ -86,6 +86,24 @@ final class GameTrials extends GameSession {
   }
   tick++;agent.handler.post(this::next);
  }
+ static int awaitRecording(Instrumentation test,AgentService a,int step)throws Exception{
+  long deadline=SystemClock.uptimeMillis()+11000;
+  int[] frames={0};
+  while(SystemClock.uptimeMillis()<deadline){
+   test.runOnMainSync(()->{
+    if(!a.running)throw new AssertionError("Paused during recording: "+AgentService.status.split("\n")[0]);
+    if(a.step>step){
+     JSONObject result=a.history.optJSONObject(a.history.length()-1);
+     if(a.step!=step+1||a.clip!=null||a.pendingObservation!=null||result==null||result.optInt("frames")<2)
+      throw new AssertionError("Expected one clip before model call, preview="+a.lastObservation.optBoolean("game_preview"));
+     frames[0]=result.optInt("frames");
+    }
+   });
+   if(frames[0]>0)return frames[0];
+   SystemClock.sleep(70);
+  }
+  throw new AssertionError("No recording received");
+ }
  static String motion(Instrumentation test,Activity host,AgentService a)throws Exception{
   if(a.planner!=null)throw new AssertionError("Offline service required");
   CountDownLatch sent=new CountDownLatch(1);
@@ -94,21 +112,51 @@ final class GameTrials extends GameSession {
    test.runOnMainSync(()->{
     try{
      Point size=new Point();host.getDisplay().getRealSize(size);a.screenWidth=size.x;a.screenHeight=size.y;
-     JSONObject screen=new JSONObject("{package:dev.androiduse.tests,vision:image,preview_width:180,preview_height:320,game_preview:true,can_record:true}")
+     JSONObject screen=new JSONObject("{package:dev.androiduse.tests,vision:image,preview_width:180,preview_height:320,game_preview:true}")
        .put("width",size.x).put("height",size.y);
      GameButtons buttons=GameButtons.read(new JSONObject("{buttons:[{x:42,y:172,start_ms:0,hold_ms:900},{x:130,y:172,start_ms:170,hold_ms:100},{x:130,y:172,start_ms:500,hold_ms:100}]}"),screen);
      android.accessibilityservice.GestureDescription gesture=GameGesture.build(a,"dev.androiduse.tests",buttons,buttons.mask("A+B+C"));
      if(!a.dispatchGesture(gesture,new android.accessibilityservice.AccessibilityService.GestureResultCallback(){
       public void onCompleted(android.accessibilityservice.GestureDescription g){sent.countDown();}
      },null))throw new AssertionError("Gesture rejected");
-     a.lastObservation=screen;a.observedWindow=a.getRootInActiveWindow().getWindowId();
     }catch(Exception e){throw new AssertionError(e);}
    });
    if(!sent.await(8,TimeUnit.SECONDS))throw new AssertionError("No gesture callback");
    SystemClock.sleep(500);
    if(a.getRootInActiveWindow().findAccessibilityNodeInfosByText("Held through both taps").isEmpty())throw new AssertionError("Missing simultaneous touches");
    test.runOnMainSync(()->{
-    a.allowClips=a.running=true;
+    a.floating.open();
+    GoalControls controls=a.floating.goalControls;
+    if(controls.clips.isChecked())throw new AssertionError("Unexpected opt-in");
+    controls.clips.performClick();controls.refresh();
+    if(!controls.clips.isChecked())throw new AssertionError("Consent lost");
+    a.floating.close();
+    a.startClipPolicy();a.running=true;a.observeAfterComposer();
+   });
+   int initial=awaitRecording(test,a,0);
+   test.runOnMainSync(()->{
+    if(!a.lastObservation.optBoolean("can_record"))throw new AssertionError("No gesture recording offered after first clip");
+    // Deliver the follow-up while paused so the offline test never starts a planner.
+    a.pauseGoal("Test");
+    a.floating.open();
+    GoalControls controls=a.floating.goalControls;
+    controls.instruction.setText("一度失敗したところは録画してタイミングを見直してください");
+    if(!"clip_on".equals(a.recordingState()))throw new AssertionError("Unsent draft armed recording");
+    controls.send.performClick();
+    if(!"clip_next".equals(a.recordingState())||controls.instruction.length()!=0)throw new AssertionError("Follow-up did not arm recording");
+    a.floating.close();
+    a.running=true;a.paused=false;
+   });
+   SystemClock.sleep(400);
+   test.runOnMainSync(()->{
+    try{
+     JSONObject action=new JSONObject("{action:{type:tap,reason:'Retry',x:80,y:140,finish_when:null,record_seconds:0}}");
+     a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+   int retry=awaitRecording(test,a,1);
+   test.runOnMainSync(()->{
+    if(!"clip_on".equals(a.recordingState()))throw new AssertionError("Gesture recorded twice");
     try{
      JSONObject action=new JSONObject("{action:{type:record_screen,reason:'Track movement',seconds:3}}");
      a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
@@ -141,7 +189,6 @@ final class GameTrials extends GameSession {
     throw new AssertionError("Missing clip or fresh screen");
    int history=a.history.length();
    test.runOnMainSync(()->{
-    try{a.lastObservation.put("can_record",true);}catch(JSONException e){throw new AssertionError(e);}
     a.clip=new ScreenClip(a,a.generation,3);a.clip.begin();
    });
    SystemClock.sleep(950);
@@ -150,8 +197,13 @@ final class GameTrials extends GameSession {
     a.floating.open();a.floating.close();
     if(a.clip!=null||!a.paused||a.history.length()!=history||a.lastObservation.has("clip"))
      throw new AssertionError("Partial recording retained");
+    a.instruct("もう録画しないでください");
+    a.instruct("録画して");
+    if(!"clip_off".equals(a.recordingState()))throw new AssertionError("Text granted recording permission");
+    a.startClipPolicy();
+    if(a.allowClips)throw new AssertionError("Recording opt-in carried over");
    });
-   return "Motion verified: held through two taps, "+clip.frames.length()+" frames, last="+last+" ms, "+clip.chars+" chars, request and interruption OK\n";
+   return "Motion verified: held through two taps, initial="+initial+" retry="+retry+" passive="+clip.frames.length()+" frames, last="+last+" ms, "+clip.chars+" chars, request and interruption OK\n";
   }finally{test.runOnMainSync(()->a.stopGoal("Motion trial ended"));}
  }
  static String project(Instrumentation test,Activity host,boolean offline)throws Exception{
@@ -161,7 +213,7 @@ final class GameTrials extends GameSession {
   AgentService a=AgentService.instance;
   if(a==null||WorkspaceBook.locked())throw new AssertionError("Idle test service required");
   host.startActivity(new android.content.Intent().setClassName("dev.androiduse.tests","dev.androiduse.AutomationFixture")
-   .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("flight",true));
+   .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("flight",true).putExtra("texture",offline));
   until=SystemClock.uptimeMillis()+20000;
   while(true){
    android.view.accessibility.AccessibilityNodeInfo node=a.getRootInActiveWindow();
