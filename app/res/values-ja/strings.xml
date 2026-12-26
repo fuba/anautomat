@@ -226,8 +226,11 @@
  <string name="game_start">画面取得を開始</string>
  <string name="game_stop">操作を停止</string>
  <string name="game_ended">画面取得を停止しました</string>
- <string name="clip_allow">この Goal の画面録画を OpenAI に送信（ゲーム画面の初回2秒と、必要時に最大5秒ずつ）</string>
+ <string name="clip_allow">この Goal の画面録画を OpenAI に送信（ゲーム初回・失敗時・再操作時などに自動録画、各最大5秒）</string>
  <string name="clip_first">ゲーム画面の動きを2秒間確認します</string>
+ <string name="clip_failure">操作結果を確認するため2秒間録画します</string>
+ <string name="clip_review">録画で確認したこと　%1$s\n次の方針　%2$s</string>
+ <string name="clip_review_failed">録画の確認に失敗したため、次の操作を見送りました。</string>
  <string name="clip_attached">録画した%1$dフレームを次の判断に添付しました</string>
  <string name="clip_ready">録画可能 • 操作中も録画できます</string>
  <string name="clip_on">録画許可中</string>

@@ -14,15 +14,43 @@ final class PlannerAction {
  }
  static JSONObject decode(String result,JSONObject observation)throws Exception{
   JSONObject envelope=AutomationJson.object(result,50000);
-  if(envelope.length()!=1)throw new IOException("Expected one action");
   JSONObject action=envelope.getJSONObject("action");
   try{
+   boolean check=observation.optBoolean("check_result");
+   boolean review=observation.optBoolean("review_clip");
+   if(envelope.length()!=1+(check?1:0)+(review?1:0))throw new IOException("Unexpected response fields");
+   boolean failed=false;
+   if(check){
+    String outcome=envelope.getString("outcome");
+    if(!outcome.equals("progress")&&!outcome.equals("failed")&&!outcome.equals("uncertain"))throw new IOException("Invalid action outcome");
+    failed=!outcome.equals("progress");
+   }
+   // A secure-input or safety stop takes precedence over gathering more images.
+   if(failed&&!review&&observation.optBoolean("can_record")&&!observation.has("clip")
+      &&!"blocked".equals(action.optString("type"))){
+    // Discard the proposed action. It was chosen without seeing the failure clip.
+    return new JSONObject().put("type","review_failure").put("outcome",envelope.getString("outcome"));
+   }
+   JSONObject report=null;
+   if(review){
+    report=envelope.getJSONObject("review");
+    if(report.length()!=2)throw new IOException("Missing clip review");
+    for(String key:new String[]{"observed","adjustment"}){
+     if(!(report.get(key) instanceof String)||report.getString(key).trim().isEmpty()||report.getString(key).length()>500)
+      throw new IOException("Expected a brief clip review");
+    }
+   }
    Object seconds=action.remove("record_seconds");
    if(seconds!=null&&(!observation.optBoolean("can_record")||observation.has("region_x")
        ||!recordsGesture(action.getString("type"))||!(seconds instanceof Integer)||(int)seconds<0||(int)seconds>5))
     throw new IOException("Invalid gesture recording");
    JSONObject decoded=validate(action,observation);
    if(seconds!=null&&(int)seconds>0)decoded.put("record_seconds",seconds);
+   if(report!=null){
+    decoded.put("_clip_review",report);
+    if((!check||failed)&&observation.optBoolean("can_record")&&recordsGesture(decoded.getString("type")))
+     decoded.put("record_seconds",Math.max(2,decoded.optInt("record_seconds")));
+   }
    return decoded;
   }
   catch(IOException|JSONException e){throw new Rejected(action.optString("type"),e);}
@@ -234,6 +262,10 @@ final class PlannerAction {
   return schema(code,inspect,game,crop,realtime,false);
  }
  static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime,boolean record)throws JSONException{
+  return schema(code,inspect,game,crop,realtime,record,false,false);
+ }
+ static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime,boolean record,
+                          boolean check,boolean review)throws JSONException{
   JSONArray variants=primitives(false);
   if(crop){
    variants=new JSONArray().put(coordinates(action("tap","long_press"),false))
@@ -295,7 +327,10 @@ final class PlannerAction {
    if(type.equals("tap")||type.equals("tap_target")||type.equals("macro")||type.equals("form"))
     fields.put("finish_when",nullable("string"));
   }
-  return strict(new JSONObject().put("action",choice(variants)));
+  JSONObject response=new JSONObject();
+  if(check)response.put("outcome",field("string").put("enum",new JSONArray().put("progress").put("failed").put("uncertain")));
+  if(review)response.put("review",strict(new JSONObject().put("observed",field("string")).put("adjustment",field("string"))));
+  return strict(response.put("action",choice(variants)));
  }
 
  private static JSONArray primitives(boolean macro)throws JSONException{

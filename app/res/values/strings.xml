@@ -226,8 +226,11 @@
  <string name="game_start">Start capture</string>
  <string name="game_stop">Stop controls</string>
  <string name="game_ended">Screen capture stopped</string>
- <string name="clip_allow">Send clips to OpenAI for this Goal (2 seconds on the first game preview, up to 5 seconds each as needed)</string>
+ <string name="clip_allow">Send clips to OpenAI for this Goal (auto-record first game preview, failures and retries, up to 5 seconds each)</string>
  <string name="clip_first">Observe the game for two seconds</string>
+ <string name="clip_failure">Record two seconds to check what happened</string>
+ <string name="clip_review">Clip observation — %1$s\nNext step — %2$s</string>
+ <string name="clip_review_failed">Could not review the clip. The next action was withheld.</string>
  <string name="clip_attached">Attached %1$d recorded frames for the next decision</string>
  <string name="clip_ready">Screen recording available, including during gestures</string>
  <string name="clip_on">Clips enabled</string>

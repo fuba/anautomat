@@ -84,7 +84,7 @@ The updater accepts only this repository's versioned release assets for the sele
 
 ## Controls
 
-For motion-sensitive tasks, check the screen recording option under the Goal input before pressing **Run**. The first eligible game preview records two seconds automatically. The planner can also record a gesture and use the timestamped images for its next decision. Send “Record the next jump” using the up arrow to capture a retry. On a game preview, try “Hold right for 800 ms and tap jump after 200 ms while still holding right.” [Clip privacy, timing and multi-touch controls](docs/automation.md#short-screen-clips-for-the-planner)
+For motion-sensitive tasks, check the screen recording option under the Goal input before pressing **Run**. This sends clips to OpenAI for that Goal. The first eligible game preview records two seconds automatically. When a screen action fails or the planner is unsure it worked, the planner reviews a clip before continuing in the same eligible window. Check the log for what it observed and how it plans to adjust. On a game preview, try “Hold right for 800 ms and tap jump after 200 ms while still holding right.” [Clip privacy, timing and multi-touch controls](docs/automation.md#short-screen-clips-for-the-planner)
 
 - The translucent circular button stays above other apps while the accessibility service is connected. Drag it to reposition; tap it to open the menu in place.
 - Opening the menu keeps execution running. The app and floating menu share the microphone, play/pause and stop controls. The primary button starts an idle goal, pauses a running goal, resumes a paused goal, or continues after the step limit. Its tooltip and accessibility label describe the current action.

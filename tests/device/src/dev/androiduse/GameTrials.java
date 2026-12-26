@@ -155,10 +155,14 @@ final class GameTrials extends GameSession {
     }catch(Exception e){throw new AssertionError(e);}
    });
    int retry=awaitRecording(test,a,1);
+   JSONObject format=new DirectPlanner(host,new UsageMeter()).request(new JSONObject(a.lastObservation.toString()))
+      .getJSONObject("text").getJSONObject("format").getJSONObject("schema").getJSONObject("properties");
+   if(!format.has("review")||!format.has("outcome"))throw new AssertionError("Missing model review schema");
    test.runOnMainSync(()->{
     if(!"clip_on".equals(a.recordingState()))throw new AssertionError("Gesture recorded twice");
     try{
-     JSONObject action=new JSONObject("{action:{type:record_screen,reason:'Track movement',seconds:3}}");
+     if(!a.lastObservation.optBoolean("review_clip"))throw new AssertionError("Recorded gesture needs review");
+     JSONObject action=new JSONObject("{outcome:progress,review:{observed:'Moved',adjustment:'Wait for platform'},action:{type:record_screen,reason:'Track movement',seconds:3}}");
      a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
      box[0]=a.clip;
     }catch(Exception e){throw new AssertionError(e);}
@@ -187,6 +191,53 @@ final class GameTrials extends GameSession {
    JSONArray content=request.getJSONArray("input").getJSONObject(0).getJSONArray("content");
    if(content.length()!=clip.frames.length()*2+3||!content.getJSONObject(content.length()-1).getString("image_url").endsWith("CURRENT"))
     throw new AssertionError("Missing clip or fresh screen");
+   test.runOnMainSync(()->a.replan(a.generation,"action_failed",AgentService.failure("tap","failed","Offline rejection")));
+   int rejected=awaitRecording(test,a,3);
+   test.runOnMainSync(()->{
+    try{
+     if(!a.lastObservation.optBoolean("review_clip"))throw new AssertionError("No review after rejection");
+     JSONObject action=new JSONObject("{review:{observed:'Missed',adjustment:'Tap higher'},action:{type:tap,reason:'Try higher',x:80,y:120,finish_when:null,record_seconds:0}}");
+     a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+   int adjusted=awaitRecording(test,a,4);
+   test.runOnMainSync(()->{
+    try{
+     JSONObject action=new JSONObject("{outcome:progress,review:{observed:'Moved',adjustment:'Aim lower'},action:{type:tap,reason:'Advance',x:80,y:160,finish_when:null,record_seconds:0}}");
+     a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+   until=SystemClock.uptimeMillis()+8000;
+   do{
+    SystemClock.sleep(70);
+    test.runOnMainSync(()->pending[0]=a.running&&a.step<6);
+   }while(pending[0]&&SystemClock.uptimeMillis()<until);
+   test.runOnMainSync(()->{
+    try{
+     if(!a.running||a.step!=6||!a.lastObservation.optBoolean("check_result")||a.lastObservation.has("review_clip"))
+      throw new AssertionError("Unrecorded tap needs an outcome");
+     JSONObject action=new JSONObject("{outcome:failed,action:{type:done,reason:'Must be discarded'}}");
+     a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+   int missed=awaitRecording(test,a,6);
+   if(!a.lastObservation.optBoolean("review_clip")||a.history.toString().contains("Must be discarded"))
+    throw new AssertionError("Missing review after a missed target");
+   test.runOnMainSync(()->{
+    try{
+     // Simulate an app opening a different window before a rejected input can be reviewed.
+     a.pauseGoal("Reset test");a.paused=false;a.running=true;
+     a.noteFailure();
+     int original=a.observedWindow;
+     a.observedWindow++;
+     JSONObject changed=new JSONObject(a.lastObservation.toString());
+     changed.remove("review_clip");
+     a.submitObservation(changed,a.generation,"nodes");
+     if(!a.running||a.clip!=null||a.step!=8||a.lastObservation.has("review_clip"))
+      throw new AssertionError("Failure recording crossed window boundary");
+     a.observedWindow=original;
+    }catch(Exception e){throw new AssertionError(e);}
+   });
    int history=a.history.length();
    test.runOnMainSync(()->{
     a.clip=new ScreenClip(a,a.generation,3);a.clip.begin();
@@ -203,7 +254,7 @@ final class GameTrials extends GameSession {
     a.startClipPolicy();
     if(a.allowClips)throw new AssertionError("Recording opt-in carried over");
    });
-   return "Motion verified: held through two taps, initial="+initial+" retry="+retry+" passive="+clip.frames.length()+" frames, last="+last+" ms, "+clip.chars+" chars, request and interruption OK\n";
+   return "Motion verified: held through two taps, initial="+initial+" retry="+retry+" passive="+clip.frames.length()+" rejected="+rejected+" adjusted="+adjusted+" missed="+missed+" frames, last="+last+" ms, "+clip.chars+" chars, request and interruption OK\n";
   }finally{test.runOnMainSync(()->a.stopGoal("Motion trial ended"));}
  }
  static String project(Instrumentation test,Activity host,boolean offline)throws Exception{

@@ -138,6 +138,7 @@ class GameSession {
  void finish(String reason){
   if(!active())return;
   if(!safe()){interrupt();return;}
+  if(!reason.equals("duration")&&!reason.equals("controller stopped"))agent.noteFailure();
   end(reason);agent.observe(id);
  }
  void end(String reason){
