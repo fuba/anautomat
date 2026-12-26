@@ -13,7 +13,7 @@ final class GoalControls extends LinearLayout {
  final TextView detail,question;
  final LinearLayout reply,composer;
  final EditText answer;
- final CheckBox saveAnswer;
+ final CheckBox saveAnswer,clips;
  final WorkspacePicker workspace;
  final ModelPicker picker;
  AgentService.Question displayed;
@@ -49,7 +49,16 @@ final class GoalControls extends LinearLayout {
   stop=Ui.icon(context,"ic_stop",I18n.text(context,"stop_goal"),()->{AgentService service=AgentService.instance;if(service!=null)service.stopGoal(I18n.text(context,"user_stopped"));refresh();});
   detail=Ui.text(context,"",12,Ui.MUTED,false);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
   buildInstruction(context);
+  clips=new CheckBox(context);clips.setText(I18n.text(context,"clip_allow"));
+  clips.setTextSize(12);clips.setTextColor(Ui.TEXT);clips.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
+  clips.setSaveEnabled(false);clips.setFilterTouchesWhenObscured(true);
+  clips.setOnClickListener(v->{
+   AgentService service=AgentService.instance;
+   if(service!=null&&!WorkspaceBook.locked())
+    service.clipDraftJob=clips.isChecked()?WorkspaceBook.get(context).jobId():"";
+  });
   if(overlay)buildOverlay(context);else buildDock(context);
+  composer.addView(clips);
   refresh();
  }
  private void buildInstruction(Context c){
@@ -130,6 +139,8 @@ final class GoalControls extends LinearLayout {
  void refresh(){
   Context context=getContext();AgentService service=AgentService.instance;GoalControlState.Mode mode=mode(service);boolean active=mode!=GoalControlState.Mode.IDLE;
   if(overlay)workspace.refresh(active);
+  clips.setVisibility(active||service==null?GONE:VISIBLE);
+  if(!active&&service!=null)clips.setChecked(!service.clipDraftJob.isEmpty()&&service.clipDraftJob.equals(WorkspaceBook.get(context).jobId()));
   if(active&&!goal.getText().toString().equals(service.goal))goal.setText(service.goal);
   goal.setEnabled(!active);enable(voice,!active);
   boolean asking=mode==GoalControlState.Mode.QUESTION;

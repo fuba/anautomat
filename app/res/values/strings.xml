@@ -226,4 +226,9 @@
  <string name="game_start">Start capture</string>
  <string name="game_stop">Stop controls</string>
  <string name="game_ended">Screen capture stopped</string>
+ <string name="clip_allow">Let this Goal record and send screen clips of up to 5 seconds each to OpenAI when needed</string>
+ <string name="clip_running">Recording for %1$d seconds • Open the menu to interrupt</string>
+ <string name="clip_interrupted">Recording interrupted. No recorded frames were sent.</string>
+ <string name="game_buttons">Additional buttons in screen pixels</string>
+ <string name="game_button">%1$s  (%2$d, %3$d)  Start at %4$d ms, hold for %5$d ms</string>
 </resources>

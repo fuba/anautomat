@@ -86,7 +86,75 @@ final class GameTrials extends GameSession {
   }
   tick++;agent.handler.post(this::next);
  }
- static String project(Instrumentation test,Activity host)throws Exception{
+ static String motion(Instrumentation test,Activity host,AgentService a)throws Exception{
+  if(a.planner!=null)throw new AssertionError("Offline service required");
+  CountDownLatch sent=new CountDownLatch(1);
+  ScreenClip[] box={null};
+  try{
+   test.runOnMainSync(()->{
+    try{
+     Point size=new Point();host.getDisplay().getRealSize(size);a.screenWidth=size.x;a.screenHeight=size.y;
+     JSONObject screen=new JSONObject("{package:dev.androiduse.tests,vision:image,preview_width:180,preview_height:320,game_preview:true,can_record:true}")
+       .put("width",size.x).put("height",size.y);
+     GameButtons buttons=GameButtons.read(new JSONObject("{buttons:[{x:42,y:172,start_ms:0,hold_ms:900},{x:130,y:172,start_ms:170,hold_ms:100},{x:130,y:172,start_ms:500,hold_ms:100}]}"),screen);
+     android.accessibilityservice.GestureDescription gesture=GameGesture.build(a,"dev.androiduse.tests",buttons,buttons.mask("A+B+C"));
+     if(!a.dispatchGesture(gesture,new android.accessibilityservice.AccessibilityService.GestureResultCallback(){
+      public void onCompleted(android.accessibilityservice.GestureDescription g){sent.countDown();}
+     },null))throw new AssertionError("Gesture rejected");
+     a.lastObservation=screen;a.observedWindow=a.getRootInActiveWindow().getWindowId();
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+   if(!sent.await(8,TimeUnit.SECONDS))throw new AssertionError("No gesture callback");
+   SystemClock.sleep(500);
+   if(a.getRootInActiveWindow().findAccessibilityNodeInfosByText("Held through both taps").isEmpty())throw new AssertionError("Missing simultaneous touches");
+   test.runOnMainSync(()->{
+    a.allowClips=a.running=true;
+    try{
+     JSONObject action=new JSONObject("{action:{type:record_screen,reason:'Track movement',seconds:3}}");
+     a.execute(PlannerAction.decode(action.toString(),a.lastObservation),a.generation);
+     box[0]=a.clip;
+    }catch(Exception e){throw new AssertionError(e);}
+   });
+   long until=SystemClock.uptimeMillis()+14000;
+   boolean[] pending={true};
+   while(pending[0]&&SystemClock.uptimeMillis()<until){
+    SystemClock.sleep(100);test.runOnMainSync(()->pending[0]=a.clip!=null);
+   }
+   ScreenClip clip=box[0];
+   if(clip==null)throw new AssertionError("Recording did not start");
+   if(!clip.complete||a.clip!=null||!a.running||a.lastObservation.has("clip")||clip.frames.length()<2
+      ||!a.history.getJSONObject(a.history.length()-1).has("frames")||a.history.toString().contains("data:image"))
+    throw new AssertionError("Clip failed: "+clip.frames.length()+" frames, running="+a.running);
+   long last=-1;
+   for(int i=0;i<clip.frames.length();i++){
+    JSONObject frame=clip.frames.getJSONObject(i);
+    byte[] bytes=android.util.Base64.decode(frame.getString("data"),0);
+    Bitmap image=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+    if(image==null||Math.max(image.getWidth(),image.getHeight())>480||frame.getLong("ms")<=last)throw new AssertionError("Frame "+i);
+    image.recycle();last=frame.getLong("ms");
+   }
+   JSONObject observation=new JSONObject(a.lastObservation.toString()).put("clip",clip.frames)
+    .put("recorded_frames",clip.frames.length()).put("image","CURRENT");
+   JSONObject request=new DirectPlanner(host,new UsageMeter()).request(observation);
+   JSONArray content=request.getJSONArray("input").getJSONObject(0).getJSONArray("content");
+   if(content.length()!=clip.frames.length()*2+3||!content.getJSONObject(content.length()-1).getString("image_url").endsWith("CURRENT"))
+    throw new AssertionError("Missing clip or fresh screen");
+   int history=a.history.length();
+   test.runOnMainSync(()->{
+    try{a.lastObservation.put("can_record",true);}catch(JSONException e){throw new AssertionError(e);}
+    a.clip=new ScreenClip(a,a.generation,3);a.clip.begin();
+   });
+   SystemClock.sleep(950);
+   test.runOnMainSync(()->{
+    if(a.clip==null||a.clip.frames.length()==0)throw new AssertionError("No partial recording");
+    a.floating.open();a.floating.close();
+    if(a.clip!=null||!a.paused||a.history.length()!=history||a.lastObservation.has("clip"))
+     throw new AssertionError("Partial recording retained");
+   });
+   return "Motion verified: held through two taps, "+clip.frames.length()+" frames, last="+last+" ms, "+clip.chars+" chars, request and interruption OK\n";
+  }finally{test.runOnMainSync(()->a.stopGoal("Motion trial ended"));}
+ }
+ static String project(Instrumentation test,Activity host,boolean offline)throws Exception{
   test.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
   long until=SystemClock.uptimeMillis()+12000;
   while(AgentService.instance==null&&SystemClock.uptimeMillis()<until)SystemClock.sleep(100);
@@ -102,6 +170,7 @@ final class GameTrials extends GameSession {
    SystemClock.sleep(150);
   }
   SystemClock.sleep(600);
+  if(offline)return motion(test,host,a);
   JSONObject action=new JSONObject().put("code",FLIGHT).put("seconds",12)
      .put("mode","flight").put("colors",new JSONArray().put("#ffb000").put("#0080ff"));
   CountDownLatch finished=new CountDownLatch(1);

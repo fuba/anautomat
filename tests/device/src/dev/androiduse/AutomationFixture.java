@@ -15,8 +15,16 @@ public final class AutomationFixture extends Activity {
     long start=android.os.SystemClock.uptimeMillis(),last=start;
     float y=.50f,v;
     int jumps;
+    int pointer=-1,extra;
     public boolean onTouchEvent(android.view.MotionEvent event){
      if(event.getActionMasked()==0){v=-.54f;jumps++;setContentDescription("Jumps "+jumps);}
+     if(event.getActionMasked()==android.view.MotionEvent.ACTION_DOWN){
+      pointer=event.getX()<getWidth()/2?event.getPointerId(0):-1;extra=0;
+     }
+     if(event.getActionMasked()==android.view.MotionEvent.ACTION_POINTER_UP&&event.getPointerCount()==2
+        &&event.findPointerIndex(pointer)>=0&&event.getX(event.getActionIndex())>getWidth()/2)extra++;
+     if(event.getActionMasked()==android.view.MotionEvent.ACTION_UP&&pointer==event.getPointerId(0)&&extra==2)
+      setContentDescription("Held through both taps");
      return true;
     }
     protected void onDraw(android.graphics.Canvas c){

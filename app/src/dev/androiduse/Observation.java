@@ -42,7 +42,7 @@ final class Observation {
   }
   for(java.util.Iterator<String> it=observation.keys();it.hasNext();){
    String key=it.next();
-   if(key.equals("image")||key.equals("jpeg")||data.has(key))continue;
+   if(key.equals("image")||key.equals("jpeg")||key.equals("clip")||data.has(key))continue;
    data.put(key,key.equals("nodes")?compactNodes(observation.getJSONArray(key)):observation.get(key));
   }
   if(observation.has("preview_width")){
@@ -63,6 +63,16 @@ final class Observation {
   }
   packRows(data);
   JSONArray content=new JSONArray().put(new JSONObject().put("type","input_text").put("text",data.toString()));
+  JSONArray clip=observation.optJSONArray("clip");
+  if(clip!=null){
+   for(int i=0;i<clip.length();i++){
+    JSONObject frame=clip.getJSONObject(i);
+    content.put(new JSONObject().put("type","input_text").put("text","Recorded frame +"+frame.getLong("ms")+" ms"));
+    content.put(new JSONObject().put("type","input_image").put("image_url","data:image/jpeg;base64,"+frame.getString("data")));
+   }
+   content.put(new JSONObject().put("type","input_text").put("text",observation.has("image")?
+     "End of recording. Current screen follows.":"End of recording. Use current nodes for actions."));
+  }
   if(observation.has("image"))content.put(new JSONObject().put("type","input_image").put("image_url",(observation.optBoolean("jpeg")?"data:image/jpeg;base64,":"data:image/png;base64,")+observation.getString("image")));
   return content;
  }

@@ -43,6 +43,7 @@ final class FloatingMenu {
   if(show)logs.refresh();
  }
  void open(){
+  if(service.clip!=null)service.clip.interrupt();
   if(service.gameSession!=null)service.gameSession.interrupt();
   if(panel!=null){close();return;}
   AgentService.markTickerSeen();

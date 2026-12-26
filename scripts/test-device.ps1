@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$GameTrials,[switch]$ProjectionTrial,[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$GameTrials,[switch]$ProjectionTrial,[switch]$MotionTrial,[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -47,9 +47,9 @@ if($LiveReact){
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'Live branch plan ms='){throw 'Live branch benchmark failed'}
  return
 }
-if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch -or $ProjectionTrial){
+if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch -or $ProjectionTrial -or $MotionTrial){
  if((& "$sdk\platform-tools\adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
- if($BoundDispatch -or $ProjectionTrial){
+ if($BoundDispatch -or $ProjectionTrial -or $MotionTrial){
   $adb="$sdk\platform-tools\adb.exe"
   $service='dev.androiduse/dev.androiduse.AgentService'
   function Restore-TestAccessibility {
@@ -67,7 +67,7 @@ if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch -or $ProjectionTrial){
   # Instrumentation restarts the target process, leaving the test service marked crashed.
   $log=New-TemporaryFile
   try{
-   $extra=if($ProjectionTrial){"-e projection true"}else{"-e dispatch true -e offline true -e bound true"}
+   $extra=if($MotionTrial){"-e projection true -e offline true"}elseif($ProjectionTrial){"-e projection true"}else{"-e dispatch true -e offline true -e bound true"}
    $test=Start-Process -FilePath $adb -ArgumentList "-s $Serial shell am instrument -w $extra dev.androiduse.tests/dev.androiduse.UiTargetTests" -WindowStyle Hidden -PassThru -RedirectStandardOutput $log.FullName
    Start-Sleep -Milliseconds 2100
    Restore-TestAccessibility
@@ -82,7 +82,7 @@ if($LiveDispatch -or $OfflineDispatch -or $BoundDispatch -or $ProjectionTrial){
   $output=& "$sdk\platform-tools\adb.exe" -s $Serial shell am instrument -w -e dispatch true -e offline $OfflineDispatch.ToString().ToLower() dev.androiduse.tests/dev.androiduse.UiTargetTests
  }
  $output
- $expected=if($ProjectionTrial){'Projection verified'}else{'Dispatch verified'}
+ $expected=if($MotionTrial){"Motion verified"}elseif($ProjectionTrial){'Projection verified'}else{'Dispatch verified'}
  if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch $expected){throw 'Dispatch failed'}
  return
 }

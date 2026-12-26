@@ -11,7 +11,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** A short, consented session. Only the Android host chooses where to touch. */
 class GameSession {
  static final String HELP=" For explicit user requests to play an authorized offline obstacle game use play_game. Never for online competition, menus, purchases or rewards. Choose seconds 1-90, colors [player, obstacles] as distinct solid #RRGGBB, mode flight (tap to rise) or orbit (hold left/right). Write Starlark code def main(): called on each valid frame. No imports, ui or macro. Return only a string WAIT, STOP, JUMP (flight center tap), LEFT or RIGHT (orbit short press). Use state dict across frames. screen is a dict with ms elapsed, dt in ms, x,y in thousandths from top left, vy per second positive down. Flight has front x of nearest obstacle, vx, top and bottom of gap. Predict y with velocity, use a jump cooldown. Orbit has clockwise angle in degrees from right, omega degrees/sec and rays[0..71] distance to obstacles relative to player every 5 degrees clockwise (1000 clear). Prefer open corridors. Optional advice=true requests numeric-only Decisions API help. screen.get('advice','') and age in ms are optional, continue locally if absent. JUMP_200 or JUMP_350 means schedule relative to sample time, subtract age and discard expired suggestions. No automatic retry after consent denial. Inspect result and adapt code after failure.";
+ static final String BUTTON_HELP=" For play_game set buttons=null unless the user needs custom button combinations. For a combination, supply the same fixed buttons as multi_touch (A through E in array order). The script may return 'A' to hold the first button alone or e.g. 'A+B' or 'A+B+C' to include other presses at their configured offsets. Always include A. No new gestures until the current hold finishes.";
  final AgentService agent;
+ final GameButtons buttons;
  final JSONObject plan;
  final int id,width,height,seconds;
  final String pkg,token=java.util.UUID.randomUUID().toString();
@@ -30,6 +32,7 @@ class GameSession {
  final Runnable consentTimeout=this::interrupt;
  GameSession(AgentService agent,JSONObject plan,int id,String pkg)throws Exception{
   this.agent=agent;this.id=id;this.plan=plan;this.pkg=pkg;
+  buttons=plan.isNull("buttons")?null:GameButtons.read(plan,agent.lastObservation);
   seconds=plan.getInt("seconds");orbit="orbit".equals(plan.getString("mode"));
   double scale=320.0/Math.max(agent.screenWidth,agent.screenHeight);
   width=Math.max(1,(int)Math.round(agent.screenWidth*scale));height=Math.max(1,(int)Math.round(agent.screenHeight*scale));
@@ -100,22 +103,29 @@ class GameSession {
   if(!active())return;
   if(action.equals("STOP")){finish("controller stopped");return;}
   if(action.equals("WAIT"))return;
-  if(orbit?!action.equals("LEFT")&&!action.equals("RIGHT"):!action.equals("JUMP")){finish("Unexpected controller choice");return;}
+  int mask=buttons==null?0:buttons.mask(action);
+  if(mask==0&&(orbit?!action.equals("LEFT")&&!action.equals("RIGHT"):!action.equals("JUMP"))){finish("Unexpected controller choice");return;}
   long now=SystemClock.uptimeMillis();
   if(touching||now-lastTap<(orbit?75:110))return;
   if(agent.budget.exhausted(GoalSettings.limit(agent))){agent.reachLimit();return;}
   if(!safe()){interrupt();return;}
+  GestureDescription g;
+  if(mask!=0){
+   try{g=GameGesture.build(agent,pkg,buttons,mask);}
+   catch(Exception e){interrupt();return;}
+  }else{
+   int x=agent.screenWidth*(orbit?(action.equals("LEFT")?1:3):2)/4,y=agent.screenHeight/2;
+   if(agent.floating!=null){
+    Rect b=new Rect();agent.floating.bubble.getGlobalVisibleRect(b);
+    int[] pos=new int[2];agent.floating.bubble.getLocationOnScreen(pos);
+    b.offsetTo(pos[0],pos[1]);
+    if(b.contains(x,y)){finish("Move floating button");return;}
+   }
+   Path path=new Path();path.moveTo(x,y);
+   g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,orbit?68:32)).build();
+  }
   long age=SystemClock.uptimeMillis()-time;
   if(time<=lost||age>100){stale++;return;}
-  int x=agent.screenWidth*(orbit?(action.equals("LEFT")?1:3):2)/4,y=agent.screenHeight/2;
-  if(agent.floating!=null){
-   Rect b=new Rect();agent.floating.bubble.getGlobalVisibleRect(b);
-   int[] pos=new int[2];agent.floating.bubble.getLocationOnScreen(pos);
-   b.offsetTo(pos[0],pos[1]);
-   if(b.contains(x,y)){finish("Move floating button");return;}
-  }
-  Path path=new Path();path.moveTo(x,y);
-  GestureDescription g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,orbit?68:32)).build();
   touching=true;lastTap=now;latency.add(age);
   if(!agent.dispatchGesture(g,new AccessibilityService.GestureResultCallback(){
    public void onCompleted(GestureDescription g){touching=false;taps++;}

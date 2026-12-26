@@ -101,6 +101,35 @@ public final class ProtocolTest {
   JSONObject play=new JSONObject("{type:play_game,reason:'Course',seconds:60,colors:['#ffb000','#0080ff'],mode:flight,code:'def main(): return 1',advice:false}");
   JSONObject session=new JSONObject().put("action",play);
   check(PlannerAction.decode(session.toString(),screen).getInt("seconds")==60);
+  JSONObject combo=new JSONObject("{action:{type:multi_touch,reason:'Jump while moving',buttons:[{x:60,y:450,start_ms:0,hold_ms:800},{x:300,y:450,start_ms:200,hold_ms:80}]}}");
+  JSONObject press=PlannerAction.decode(combo.toString(),screen);
+  GameButtons buttons=GameButtons.read(press,screen);
+  check(buttons.x[0]==151&&buttons.y[1]==1126&&buttons.start[1]==200&&buttons.hold[0]==800);
+  check(buttons.mask("A+B")==3&&buttons.mask("A")==1&&buttons.mask("B")==0&&buttons.mask("A+A")==0&&buttons.mask("A+C")==0);
+  check(schema.contains("multi_touch")&&!schema.contains("record_screen"));
+  check(!PlannerAction.schema(false,true).toString().contains("multi_touch"));
+  check(PlannerAction.schema(false,true,true,false,true,true).toString().contains("record_screen"));
+  play.put("buttons",press.getJSONArray("buttons"));
+  check(PlannerAction.decode(session.toString(),screen).getJSONArray("buttons").length()==2);
+  play.remove("buttons");
+  JSONObject second=combo.getJSONObject("action").getJSONArray("buttons").getJSONObject(1);
+  for(Object invalid:new Object[]{-1,800,1.5,"200",Integer.MAX_VALUE}){
+   second.put("start_ms",invalid);reject(()->PlannerAction.decode(combo.toString(),screen));
+  }
+  second.put("start_ms",0).put("x",60);reject(()->PlannerAction.decode(combo.toString(),screen));
+  second.put("x",360);reject(()->PlannerAction.decode(combo.toString(),screen));
+  second.put("x",300);check(PlannerAction.decode(combo.toString(),screen).has("buttons"));
+  reject(()->PlannerAction.decode(combo.toString(),new JSONObject(screen.toString()).put("game_preview",false)));
+  String record=new JSONObject("{action:{type:record_screen,reason:'See movement',seconds:3}}").toString();
+  reject(()->PlannerAction.decode(record,screen));
+  JSONObject allowed=new JSONObject(screen.toString()).put("can_record",true);
+  check(PlannerAction.decode(record,allowed).getInt("seconds")==3);
+  for(String invalid:new String[]{"-1","0","6","2.5"})reject(()->PlannerAction.decode(record.replace(":3",":"+invalid),allowed));
+  allowed.put("clip",new JSONArray("[{ms:0,data:'FRAME_A'},{ms:387,data:'FRAME_B'}]")).put("image","CURRENT");
+  JSONArray content=Observation.content(allowed);
+  check(content.length()==7&&!content.getJSONObject(0).getString("text").contains("FRAME_"));
+  check(content.getJSONObject(2).getString("image_url").endsWith("FRAME_A")&&content.getJSONObject(3).getString("text").contains("387"));
+  check(content.getJSONObject(4).getString("image_url").endsWith("FRAME_B")&&content.getJSONObject(6).getString("image_url").endsWith("CURRENT"));
   reject(()->PlannerAction.decode(session.toString(),new JSONObject(screen.toString()).put("region_x",0)));
   reject(()->PlannerAction.decode(session.toString(),new JSONObject(screen.toString()).put("game_preview",false)));
   for(Object invalid:new Object[]{0,91,2.5,"60",JSONObject.NULL}){

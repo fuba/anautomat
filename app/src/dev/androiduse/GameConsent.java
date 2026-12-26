@@ -19,6 +19,14 @@ public final class GameConsent extends Activity {
   LinearLayout page=Ui.column(this);int p=Ui.dp(this,24);page.setPadding(p,p,p,p);
   page.addView(Ui.text(this,I18n.text(this,"game_title"),22,Ui.TEXT,true));Ui.gap(page,16);
   page.addView(Ui.text(this,I18n.text(this,"game_notice",session.pkg,session.seconds),16,Ui.TEXT,false));
+  GameButtons buttons=session.buttons;
+  if(buttons!=null){
+   Ui.gap(page,12);
+   page.addView(Ui.text(this,I18n.text(this,"game_buttons"),15,Ui.TEXT,true));
+   for(int i=0;i<buttons.x.length;i++)
+    page.addView(Ui.text(this,I18n.text(this,"game_button",String.valueOf((char)('A'+i)),buttons.x[i],buttons.y[i],
+       buttons.start[i],buttons.hold[i]),14,Ui.TEXT,false));
+  }
   CheckBox api=new CheckBox(this);
   if(session.plan.optBoolean("advice")&&Connections.get(this).apiSelected()){
    api.setText(I18n.text(this,"game_advice"));api.setTextColor(Ui.TEXT);page.addView(api);

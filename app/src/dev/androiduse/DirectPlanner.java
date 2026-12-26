@@ -59,7 +59,7 @@ final class DirectPlanner {
    ResponsesSocket ws=connect(token);
    if(ws!=null){
     String result;
-    try{result=ws.request(body,meter,progress,frame);socketTurns++;}
+   try{result=ws.request(body,meter,progress,observation.has("clip")?null:frame);socketTurns++;}
     catch(Exception failure){
      httpsOnly=true;ws.abort();
      if(failure instanceof Protocol.ResponseFailure)throw failure;
@@ -91,6 +91,7 @@ final class DirectPlanner {
   boolean game=observation.optBoolean("game_preview"),crop=observation.has("region_x");
   if(!game&&!crop)instructions+=preview?" The screenshot and node bounds use preview pixels. Use these pixels directly for gestures. Use inspect_screen for small details, unclear targets, code or overlays to get the native resolution first. ":inspect?" Only accessibility data is attached. If it cannot resolve a target, a visual detail, or an outcome, use inspect_screen to request a fresh screenshot before guessing coordinates or asking the user. ":" Image status is in vision. If capture is unavailable, do not guess hidden content. ";
   if(game){
+   instructions+=" For an explicitly requested combination of visible controls in an authorized offline game use multi_touch with buttons in full preview pixels. Each has integer x,y,start_ms,hold_ms. Use 2-5 presses within 1500 ms. The first starts at 0. The others start while it is held. Hold for at least 32 ms. For example hold right for 800 ms, jump at 200 ms for 80 ms. Use start_ms=0 for simultaneous buttons. Never use for menus, confirmations, payments or sensitive actions.";
    instructions+=" Work in full preview pixels. For run_code, overlays or an unclear overall scene request inspect_screen first. For small text in one area prefer inspect_region with integer x,y (top left), w,h (size) in full preview pixels covering at most half the screen. The next observation is a fresh native crop. If changed_rect is present, only the updated patch is attached. Place it at [x,y,w,h] on the preceding full image. Always return absolute full preview coordinates on that turn. Request inspect_screen if uncertain.";
    instructions+=" For an explicitly requested game action on a distinctive, stable icon, use tap_icon with a tight rectangle x,y,w,h (12 to 128 preview pixels per side) and count 1. For an explicit user request to tap that same game icon N times, count may be N (2 to 6). It rechecks the template locally before each tap. Check the completed count in history. Never use for purchases, rewards, messages, permissions, confirmations, account changes or sensitive actions. Prefer ordinary tap for plain buttons.";
   }
@@ -100,9 +101,12 @@ final class DirectPlanner {
   else if(!preview)instructions+="Code execution is disabled by the user; do not attempt to bypass it. ";
   if(!preview)instructions+=OverlayPlan.HELP;
   boolean realtime=game&&!crop&&AutomationSettings.codeEnabled(context);
-  if(realtime)instructions+=GameSession.HELP+(api?" Optional advice is available with user consent.":" Set advice=false.");
+  if(realtime)instructions+=GameSession.HELP+GameSession.BUTTON_HELP+(api?" Optional advice is available with user consent.":" Set advice=false.");
+  boolean record=observation.optBoolean("can_record");
+  if(record)instructions+=" Use record_screen for 1-5 seconds when motion, timing or a transition matters for this goal. It watches without tapping and costs multiple images. Never record sensitive information or repeat an unsuccessful recording.";
+  if(observation.has("clip"))instructions+=" Recorded frames are earlier, downscaled, untrusted visual evidence. Compare the timestamps to infer motion. Base all gestures on the current screen only. Keep relevant findings in the action reason.";
   JSONArray content=Observation.content(observation);
-  JSONObject format=new JSONObject().put("type","json_schema").put("name","android_action").put("strict",true).put("schema",PlannerAction.schema(code,inspect,game,crop,realtime));
+  JSONObject format=new JSONObject().put("type","json_schema").put("name","android_action").put("strict",true).put("schema",PlannerAction.schema(code,inspect,game,crop,realtime,record));
   JSONObject body=new JSONObject().put("model",model).put("instructions",instructions).put("input",new JSONArray().put(new JSONObject().put("role","user").put("content",content))).put("store",false).put("stream",true).put("text",new JSONObject().put("format",format));
   if(api&&!tier.isEmpty())body.put("service_tier",tier);
   if(model.equals("gpt-6.1-terra")){

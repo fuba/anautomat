@@ -84,6 +84,8 @@ The updater accepts only this repository's versioned release assets for the sele
 
 ## Controls
 
+For motion-sensitive tasks, check the screen recording option under the Goal input before pressing **Run**. The planner can then request 1–5 seconds of timestamped images for its next decision. On a game preview, try “Hold right for 800 ms and tap jump after 200 ms while still holding right.” [Clip privacy, timing and multi-touch controls](docs/automation.md#short-screen-clips-for-the-planner)
+
 - The translucent circular button stays above other apps while the accessibility service is connected. Drag it to reposition; tap it to open the menu in place.
 - Opening the menu keeps execution running. The app and floating menu share the microphone, play/pause and stop controls. The primary button starts an idle goal, pauses a running goal, resumes a paused goal, or continues after the step limit. Its tooltip and accessibility label describe the current action.
 - The microphone opens Android's speech recognizer. Review the recognized goal before running it. Speech service availability and audio processing depend on the installed provider.

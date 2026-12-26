@@ -226,4 +226,9 @@
  <string name="game_start">画面取得を開始</string>
  <string name="game_stop">操作を停止</string>
  <string name="game_ended">画面取得を停止しました</string>
+ <string name="clip_allow">この Goal で必要なとき、最大5秒ずつ画面を録画して OpenAI に送信</string>
+ <string name="clip_running">画面を録画中（%1$d秒）• メニューを開くと中断</string>
+ <string name="clip_interrupted">画面録画を中断しました。録画した画像は送信していません。</string>
+ <string name="game_buttons">追加のボタン（画面上の座標）</string>
+ <string name="game_button">%1$s  (%2$d, %3$d)  %4$d ms 後から %5$d ms 押す</string>
 </resources>

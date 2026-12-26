@@ -62,7 +62,7 @@ final class ResponsesSocket extends WebSocketClient {
   body.remove("stream");body.put("type","response.create");
   JSONObject input=body.getJSONArray("input").getJSONObject(0).getJSONArray("content").getJSONObject(0);
   JSONObject current=new JSONObject(input.getString("text"));
-  boolean plain="nodes".equals(current.optString("vision"));
+  boolean plain="nodes".equals(current.optString("vision"))&&!current.has("recorded_frames");
   JSONObject delta=plain&&previous!=null&&chainLength<6?incremental(current):null;
   // An image patch is valid only on this socket, immediately after a full frame.
   boolean patched=frame!=null&&imageId!=null&&frame.patch(imageBase,

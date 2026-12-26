@@ -18,12 +18,16 @@ public class AgentService extends AccessibilityService {
  SandboxClient sandbox;MacroExecution macro;String sandboxTrace="",macroTrace="";JSONObject sandboxState=new JSONObject(),lastObservation=new JSONObject();int screenWidth,screenHeight;
  Handler handler=new Handler(); volatile boolean running=false;boolean paused=false,limitReached=false; final StepBudget budget=new StepBudget();final InferenceRetry retries=new InferenceRetry(); volatile int generation=0;int step=0; String goal=""; JSONArray history=new JSONArray(); FloatingMenu floating; UsageMeter meter=new UsageMeter(); DirectPlanner planner;
  protected void onServiceConnected(){tickerState.update(liveText,android.os.SystemClock.uptimeMillis(),false);instance=this;status=I18n.text(AgentService.this,"accessibility_connected");if(floating==null)floating=new FloatingMenu(this);}
- public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);if(gameSession!=null)gameSession.interrupt();closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,reading=floating.reading(),concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(reading)floating.showLog(true);if(concealed)floating.conceal();}
+ public void onConfigurationChanged(android.content.res.Configuration configuration){super.onConfigurationChanged(configuration);if(clip!=null)clip.interrupt();if(gameSession!=null)gameSession.interrupt();closeWeb();if(instance!=this||floating==null)return;boolean open=floating.panel!=null,reading=floating.reading(),concealed=floating.concealed;floating.destroy();floating=new FloatingMenu(this);if(open)floating.open();if(reading)floating.showLog(true);if(concealed)floating.conceal();}
  WebOverlay web;
  void closeWeb(){if(web!=null)web.close();}
  PendingObservation pendingObservation;
  private String finishMarker,finishPackage;
  long lastScreenshot;
+ boolean allowClips;
+ String clipDraftJob="";
+ int observedWindow=-1;
+ ScreenClip clip;
  private JSONObject loop;
  private JSONArray pages;
  private String expectedApp,previousLabels;
@@ -87,6 +91,7 @@ public class AgentService extends AccessibilityService {
  }
  public void onAccessibilityEvent(AccessibilityEvent e){
   boolean window=e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+  if(clip!=null&&window&&!clip.safe())clip.interrupt();
   if(gameSession!=null&&gameSession.ready&&window&&e.getPackageName()!=null
       &&!gameSession.pkg.contentEquals(e.getPackageName())&&!gameSession.safe())gameSession.interrupt();
   if(web!=null&&window)web.changed();
@@ -108,7 +113,7 @@ public class AgentService extends AccessibilityService {
    this.id=id;
    String type=action.optString("type");
    String target=(type.equals("launch")||type.equals("system_page"))?action.optString("package"):action.optString("expect_package",lastObservation.optString("package"));
-   gesture=MacroPlan.gestureDuration(action)>0;
+   gesture=type.equals("multi_touch")||MacroPlan.gestureDuration(action)>0;
    settle=new ScreenSettle(type,target,SystemClock.uptimeMillis());
   }
   void schedule(){
@@ -273,6 +278,8 @@ public class AgentService extends AccessibilityService {
    if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
+  allowClips=!clipDraftJob.isEmpty()&&clipDraftJob.equals(book().jobId());
+  clipDraftJob="";
   planner.prepare();
   closeWeb();launchers=null;wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
   updates=new JSONArray();history=new JSONArray();sandboxState=new JSONObject();lastObservation=new JSONObject();runStarted=System.currentTimeMillis();runId=archive().begin(g,book());runJob=book().jobId();conversation=new JSONArray();instructionDraft="";log(I18n.text(this,"start_prefix")+g);observeAfterComposer();
@@ -282,6 +289,7 @@ public class AgentService extends AccessibilityService {
   paused=false;limitReached=true;
  }
  public void stopGoal(String reason){
+  allowClips=false;
   if(running||paused||limitReached)message("end",reason);
   updates=new JSONArray();instructionDraft="";pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
  public void pauseGoal(String reason){if(!running)return;
@@ -333,6 +341,8 @@ public class AgentService extends AccessibilityService {
    }
    tree(root,nodes,0);
    request.put("package",root==null?"":String.valueOf(root.getPackageName())).put("nodes",nodes);
+   observedWindow=root==null?-1:root.getWindowId();
+   if(clip!=null&&(!clip.safe()||!ScreenClip.eligible(request))){clip.interrupt();return;}
    if(finishMarker!=null){
     String marker=finishMarker;finishMarker=null;
     if(PlannerAction.verified(finishPackage,marker,request)){
@@ -351,7 +361,7 @@ public class AgentService extends AccessibilityService {
     request.put("vision",password?"unavailable":"nodes");
     if(advanceLoop(request,id))return;
    }
-   if(password||!Observation.needsImage(nodes,wantImage||icon!=null||region!=null)){
+   if(password||!Observation.needsImage(nodes,wantImage||icon!=null||region!=null||clip!=null)){
     submitObservation(request,id,password?"unavailable":"nodes");return;
    }
    // Re-read the tree (including the password check) after hiding the overlay
@@ -502,12 +512,20 @@ public class AgentService extends AccessibilityService {
   }
   try{
    request.put("apps",launcherApps()).put("vision",vision);
+   if(clip!=null&&(!clip.complete||!clip.safe()||!clip.pkg.equals(request.optString("package"))
+      ||!ScreenClip.eligible(request)||!request.has("image"))){clip.interrupt();return;}
+   if(allowClips&&observedWindow>=0&&clip==null&&ScreenClip.eligible(request))request.put("can_record",true);
    screenWidth=request.getInt("width");screenHeight=request.getInt("height");
    lastObservation=new JSONObject();
    for(java.util.Iterator<String> it=request.keys();it.hasNext();){
     String key=it.next();if(!key.equals("image"))lastObservation.put(key,request.get(key));
    }
    addRunContext(request);
+   if(clip!=null){
+    request.put("recorded_frames",clip.frames.length()).put("clip",clip.frames);
+    remember(new JSONObject().put("type","tool_result").put("tool","record_screen").put("frames",clip.frames.length()));
+    clip.cancel();
+   }
    request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",true)
        .put("workspace",book().context());
    budget.consume();log(I18n.text(this,vision.equals("image")?"observing_image":vision.equals("nodes")?"observing_step":"image_unavailable",++step));
@@ -526,13 +544,13 @@ public class AgentService extends AccessibilityService {
  void execute(JSONObject a,int id){
   if(!running||id!=generation)return;
   String type=a.optString("type");
-  if((!MacroPlan.TYPES.contains(type)&&!type.equals("macro")&&!type.equals("open_screen")&&!type.equals("read_screens"))||type.equals("wait")){executeNow(a,id);return;}
+  if((!MacroPlan.TYPES.contains(type)&&!type.equals("multi_touch")&&!type.equals("macro")&&!type.equals("open_screen")&&!type.equals("read_screens"))||type.equals("wait")){executeNow(a,id);return;}
   beforeInput(a,id,()->executeNow(a,id));
  }
  void beforeInput(JSONObject action,int id,Runnable task){
   if(floating==null){task.run();return;}
   boolean panel=floating.panel!=null&&!floating.concealed;
-  boolean gesture=MacroPlan.gestureDuration(action)>0;
+  boolean gesture="multi_touch".equals(action.optString("type"))||MacroPlan.gestureDuration(action)>0;
   if("tap_target".equals(action.optString("type"))&&loop==null&&!action.has("cases")){
    try{gesture=UiTarget.webButton(UiTarget.find(getRootInActiveWindow(),action.getString("target"),false))!=null;}
    catch(Exception ignored){/* Normal dispatch will recheck the target. */}
@@ -561,6 +579,23 @@ public class AgentService extends AccessibilityService {
    if(!type.equals("ask_user")&&!type.equals("done")&&!type.equals("blocked"))message("action",a.optString("reason"));
    log(type+" • "+a.optString("reason"));remember(a);
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
+   if(type.equals("record_screen")){
+    if(budget.exhausted(GoalSettings.limit(this))){reachLimit();return;}
+    clip=new ScreenClip(this,id,a.getInt("seconds"));clip.begin();return;
+   }
+   if(type.equals("multi_touch")){
+    if(gameFrame==null||!gameFrame.pkg.equals(lastObservation.optString("package")))throw new IOException("Game changed");
+    GameButtons buttons=GameButtons.read(a,lastObservation);
+    GestureDescription gesture=GameGesture.build(this,gameFrame.pkg,buttons,(1<<buttons.x.length)-1);
+    PendingObservation pending=pendingObservation=new PendingObservation(a,id);
+    if(!dispatchGesture(gesture,new GestureResultCallback(){
+     public void onCompleted(GestureDescription d){pending.completed();}
+     public void onCancelled(GestureDescription d){
+      if(pending==pendingObservation&&running&&generation==id)automationFailed(I18n.text(AgentService.this,"gesture_cancelled"),id);
+     }
+    },null))throw new IOException("Gesture rejected");
+    return;
+   }
    if(type.equals("play_game")){
     if(gameFrame==null||!AutomationSettings.codeEnabled(this)||gameSession!=null){
      replan(id,"action_failed",failure(type,"failed","Game capture unavailable"));return;
@@ -842,6 +877,7 @@ public class AgentService extends AccessibilityService {
   if(pendingObservation!=null){handler.removeCallbacks(pendingObservation);pendingObservation=null;}
  }
  void cancelAutomation(String reason){
+  if(clip!=null)clip.cancel();
   if(gameSession!=null)gameSession.cancel();
   endIcon("cancelled");region=null;gameFrame=null;wantImage=false;
   endLoop();clearPendingObservation();

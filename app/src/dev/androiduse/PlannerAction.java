@@ -22,8 +22,19 @@ final class PlannerAction {
 
  private static JSONObject validate(JSONObject action,JSONObject observation)throws Exception{
   String kind=action.getString("type");
+  if(kind.equals("record_screen")){
+   if(!observation.optBoolean("can_record")||observation.has("region_x")||action.length()!=3
+      ||!(action.get("reason") instanceof String)||!(action.get("seconds") instanceof Integer)
+      ||action.getInt("seconds")<1||action.getInt("seconds")>5)throw new IOException("Recording unavailable or invalid duration");
+   return action;
+  }
+  if(kind.equals("multi_touch")){
+   if(action.length()!=3||!(action.get("reason") instanceof String))throw new IOException("Invalid multi-touch action");
+   GameButtons.read(action,observation);
+   return action;
+  }
   if(kind.equals("play_game")){
-   if(!observation.optBoolean("game_preview")||observation.has("region_x")||action.length()!=7
+   if(!observation.optBoolean("game_preview")||observation.has("region_x")||action.length()!=(action.has("buttons")?8:7)
       ||!(action.get("reason") instanceof String)||!(action.get("seconds") instanceof Integer)
       ||action.getInt("seconds")<1||action.getInt("seconds")>90
       ||!(action.get("code") instanceof String)||action.getString("code").trim().isEmpty()
@@ -32,6 +43,7 @@ final class PlannerAction {
       ||!(action.get("colors") instanceof JSONArray)||action.getJSONArray("colors").length()!=2)
      throw new IOException("Invalid game controller");
    for(int i=0;i<2;i++)if(!action.getJSONArray("colors").getString(i).matches("#[0-9A-Fa-f]{6}"))throw new IOException("Use #RRGGBB");
+   if(!action.isNull("buttons"))GameButtons.read(action,observation);
    return action;
   }
   if(kind.equals("inspect_region")||kind.equals("tap_icon"))return VisionBox.validate(action,observation);
@@ -207,6 +219,9 @@ final class PlannerAction {
   return schema(code,inspect,game,crop,false);
  }
  static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime)throws JSONException{
+  return schema(code,inspect,game,crop,realtime,false);
+ }
+ static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime,boolean record)throws JSONException{
   JSONArray variants=primitives(false);
   if(crop){
    variants=new JSONArray().put(coordinates(action("tap","long_press"),false))
@@ -214,11 +229,13 @@ final class PlannerAction {
        .put(action("ask_user").put("text",field("string")));
    return strict(new JSONObject().put("action",choice(variants)));
   }
+  if(record)variants.put(action("record_screen").put("seconds",field("integer").put("minimum",1).put("maximum",5)));
   if(game){
+   variants.put(action("multi_touch").put("buttons",buttons(false)));
    if(realtime)variants.put(action("play_game").put("seconds",field("integer").put("minimum",1).put("maximum",90))
       .put("colors",field("array").put("minItems",2).put("maxItems",2).put("items",field("string")))
       .put("mode",field("string").put("enum",new JSONArray().put("flight").put("orbit")))
-      .put("code",field("string")).put("advice",field("boolean")));
+      .put("code",field("string")).put("advice",field("boolean")).put("buttons",buttons(true)));
    for(String tool:new String[]{"inspect_region","tap_icon"}){
     JSONObject fields=action(tool);
     for(String key:new String[]{"x","y","w","h"})fields.put(key,field("integer"));
@@ -286,6 +303,13 @@ final class PlannerAction {
   return variants;
  }
 
+ private static JSONObject buttons(boolean optional)throws JSONException{
+  JSONObject item=new JSONObject().put("x",field("integer")).put("y",field("integer"))
+   .put("start_ms",field("integer").put("minimum",0).put("maximum",GameButtons.MAX_MS-32))
+   .put("hold_ms",field("integer").put("minimum",32).put("maximum",GameButtons.MAX_MS));
+  JSONObject array=optional?nullable("array"):field("array");
+  return array.put("minItems",2).put("maxItems",GameButtons.MAX).put("items",strict(item));
+ }
  private static JSONObject coordinates(JSONObject fields,boolean swipe)throws JSONException{
   fields.put("x",field("number")).put("y",field("number"));
   if(swipe)fields.put("x2",field("number")).put("y2",field("number"));

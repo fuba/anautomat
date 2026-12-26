@@ -2,6 +2,30 @@
 
 anautomat writes short Starlark programs on the Android device and executes batches of device operations without a model request between each operation. The APK contains the interpreter; no PC bridge, on-device compiler or runtime download is needed.
 
+## Short screen clips for the planner
+
+Before starting a Goal, check the screen recording box under the Goal input in the app or floating menu. This opts that Goal into sending short screen clips to OpenAI. The choice resets for the next Goal. Images can increase token usage and API charges. Keep sensitive content off screen.
+
+Try “Watch the moving platform for three seconds, estimate how often it passes, then explain when to jump.” The planner can request `record_screen` for 1–5 seconds when motion matters. A red dot on the floating button indicates capture. Open the floating menu to interrupt it. An interrupted recording is discarded. The agent does not issue gestures during recording.
+
+The phone samples approximately every 350 ms, so it may miss fast events. Each frame is a JPEG with a maximum long edge of 480 pixels. Android 14 and later capture the active window. Earlier versions capture the display and can include overlays. The app checks the active package and window and rejects locked screens, detected password or editable fields, truncated trees and several system packages. These checks cannot detect every secret. Frames stay in memory until the next request. The request includes timestamps and separate images followed by a fresh screen for coordinates. There is no audio, video file or recording archive. The model's conclusions can appear in normal job history.
+
+## Holding and tapping game controls
+
+On a full game preview, ask for an explicit combination such as “Hold right for 900 ms. While holding it, tap jump at 170 ms and 500 ms for 100 ms each.” The `multi_touch` action dispatches a single Android gesture. The first press starts at zero. Each additional press starts before the first ends. Use 2–5 presses, integer preview pixels and a hold of at least 32 ms. All presses must finish within 1,500 ms. A gesture already sent to Android may finish after a pause. This operates on touch controls only.
+
+```json
+{"type":"multi_touch","reason":"Jump twice while moving","buttons":[
+  {"x":90,"y":520,"start_ms":0,"hold_ms":900},
+  {"x":310,"y":515,"start_ms":170,"hold_ms":100},
+  {"x":310,"y":515,"start_ms":500,"hold_ms":100}
+]}
+```
+
+In `play_game` the planner can supply the same fixed `buttons` array. The consent screen lists the mapped device coordinates and timings. Return `"A"` to hold only the first button, `"A+B"` to include the second, or `"A+B+C"` for both taps. A combination must include A. The script cannot supply arbitrary coordinates. Set `buttons` to null for the built-in controls.
+
+Run `./scripts/test-device.ps1 -MotionTrial` on the dedicated emulator with only anautomat accessibility enabled. This exercises a sustained press with two overlapping taps and a short clip on the offline flight fixture without invoking a model.
+
 ## Real-time obstacle controls (experimental)
 
 For authorized offline play, open the game first and enable code execution. Try “Play this flight obstacle course for 30 seconds using play_game. The player is orange #ffb000 and the gates are blue #0080ff.” The tool is offered on game previews only. It needs a distinct player color, solid obstacles, a full-screen playfield and predictable control positions. It does not support arbitrary games or automatically read scores.
