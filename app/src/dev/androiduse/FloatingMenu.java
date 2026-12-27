@@ -44,7 +44,9 @@ final class FloatingMenu {
  }
  void open(){
   if(service.clip!=null)service.clip.interrupt();
-  if(service.gameSession!=null)service.gameSession.interrupt();
+  GameSession session=service.gameSession;
+  String summary=session!=null&&session.loop!=null&&session.ready?session.loop.metrics():null;
+  if(session!=null)session.interrupt();
   if(panel!=null){close();return;}
   AgentService.markTickerSeen();
   surface=new LinearLayout(service){
@@ -70,6 +72,7 @@ final class FloatingMenu {
   head.addView(dismiss,new LinearLayout.LayoutParams(dp(48),dp(48)));
   surface.addView(head);Ui.gap(surface,10);
   menu=new ScrollView(service);panel=Ui.column(service);panel.setPadding(dp(6),0,dp(6),dp(6));
+  if(summary!=null)panel.addView(Ui.text(service,summary,14,Ui.TEXT,true));
   goalControls=new GoalControls(service,true,this::close);input=goalControls.goal;panel.addView(goalControls);Ui.gap(panel,14);
   add(I18n.text(service,"control_center"),()->{close();service.startActivity(new Intent(service,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));});
   menu.addView(panel);surface.addView(menu,new LinearLayout.LayoutParams(-1,0,1));

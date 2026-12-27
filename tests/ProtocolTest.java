@@ -98,6 +98,24 @@ public final class ProtocolTest {
   JSONObject screen=new JSONObject("{package:example.game,width:900,height:1600,preview_width:360,preview_height:640,game_preview:true,vision:'image',goal:'Tap star 3 times'}");
   String schema=PlannerAction.schema(false,true,true,false).toString();
   check(!schema.contains("play_game")&&PlannerAction.schema(false,true,true,false,true).toString().contains("play_game"));
+  check(!schema.contains("decision_loop")&&PlannerAction.schema(false,true,true,false,false,false,false,false,true).toString().contains("decision_loop"));
+  String loop=new JSONObject("{action:{type:decision_loop,mission:'Reach exit',reason:'Fast',moves:[{name:LEFT,buttons:[{x:60,y:450,start_ms:0,hold_ms:80}]},{name:RIGHT_FLIP,buttons:[{x:300,y:450,start_ms:0,hold_ms:120},{x:80,y:400,start_ms:40,hold_ms:70}]}]}}").toString();
+  DecisionPlan plan=new DecisionPlan(PlannerAction.decode(loop,screen),screen);
+  check(plan.moves.get("LEFT").x[0]==151&&plan.moves.get("RIGHT_FLIP").start[1]==40);
+  for(String invalid:new String[]{"WAIT","FAILED","RIGHT_FLIP","A+B","left"})reject(()->PlannerAction.decode(loop.replace("LEFT",invalid),screen));
+  reject(()->PlannerAction.decode(loop.replace("450","900"),screen));
+  reject(()->PlannerAction.decode(loop,new JSONObject(screen.toString()).put("region_x",0)));
+  FrameHistory history=new FrameHistory();
+  for(int i=0;i<=40000;i+=40)history.add(i,"F"+i);
+  JSONArray review=history.review();
+  check(review.length()<=16&&review.getJSONObject(0).getInt("ms")==10000&&review.getJSONObject(review.length()-1).getInt("ms")==40000);
+  JSONObject body=plan.request(history.recent(40000));
+  check(body.getJSONArray("input").getJSONObject(0).getJSONArray("content").length()==4);
+  check(body.getJSONArray("questions").getJSONObject(0).getJSONArray("choices").length()==8);
+  for(String move:new String[]{"WAIT","RIGHT_FLIP","SUCCESS","FAILED","REPLAN","UNCERTAIN","STUCK"})
+   check(plan.parse(new JSONObject("{answers:[{type:choice,choice:"+move+"}]}")).equals(move));
+  reject(()->plan.parse(new JSONObject("{answers:[{type:choice,choice:TAP}]}")));
+  reject(()->plan.parse(new JSONObject("{answers:[{type:choice,choice:LEFT},{type:choice,choice:FAILED}]}")));
   JSONObject play=new JSONObject("{type:play_game,reason:'Course',seconds:60,colors:['#ffb000','#0080ff'],mode:flight,code:'def main(): return 1',advice:false}");
   JSONObject session=new JSONObject().put("action",play);
   check(PlannerAction.decode(session.toString(),screen).getInt("seconds")==60);
@@ -123,6 +141,7 @@ public final class ProtocolTest {
   String record=new JSONObject("{action:{type:record_screen,reason:'See movement',seconds:3}}").toString();
   reject(()->PlannerAction.decode(record,screen));
   JSONObject allowed=new JSONObject(screen.toString()).put("can_record",true);
+  check(PlannerAction.decode(record.replace(":3",":60"),allowed).getInt("seconds")==60);
   JSONObject checked=new JSONObject(allowed.toString()).put("check_result",true);
   JSONObject required=PlannerAction.schema(false,true,true,false,true,true,true,true).getJSONObject("properties");
   check(required.has("outcome")&&required.has("review")&&!PlannerAction.schema(false,true,true,false,true,true).getJSONObject("properties").has("outcome"));
@@ -153,7 +172,7 @@ public final class ProtocolTest {
   check(decodedTap.getInt("record_seconds")==2&&decodedTap.getInt("x")==201);
   recordedTap.getJSONObject("action").put("record_seconds",0);
   check(!PlannerAction.decode(recordedTap.toString(),allowed).has("record_seconds"));
-  for(Object bad:new Object[]{-1,6,1.5,"2",true,JSONObject.NULL}){
+  for(Object bad:new Object[]{-1,61,1.5,"2",true,JSONObject.NULL}){
    recordedTap.getJSONObject("action").put("record_seconds",bad);
    reject(()->PlannerAction.decode(recordedTap.toString(),allowed));
   }
@@ -161,7 +180,7 @@ public final class ProtocolTest {
   combo.getJSONObject("action").put("record_seconds",3);
   check(PlannerAction.decode(combo.toString(),allowed).getInt("record_seconds")==3);
   check(PlannerAction.decode(record,allowed).getInt("seconds")==3);
-  for(String invalid:new String[]{"-1","0","6","2.5"})reject(()->PlannerAction.decode(record.replace(":3",":"+invalid),allowed));
+  for(String invalid:new String[]{"-1","0","61","2.5"})reject(()->PlannerAction.decode(record.replace(":3",":"+invalid),allowed));
   allowed.put("clip",new JSONArray("[{ms:0,data:'FRAME_A'},{ms:387,data:'FRAME_B'}]")).put("image","CURRENT");
   JSONArray content=Observation.content(allowed);
   check(content.length()==7&&!content.getJSONObject(0).getString("text").contains("FRAME_"));

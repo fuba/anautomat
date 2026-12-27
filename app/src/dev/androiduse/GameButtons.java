@@ -10,6 +10,9 @@ final class GameButtons {
  private GameButtons(int n){x=new int[n];y=new int[n];hold=new int[n];start=new int[n];}
 
  static GameButtons read(JSONObject action,JSONObject screen)throws Exception{
+  return read(action,screen,2);
+ }
+ static GameButtons read(JSONObject action,JSONObject screen,int min)throws Exception{
   String pkg=screen.optString("package","");
   if(!screen.optBoolean("game_preview")||screen.has("region_x")||!"image".equals(screen.optString("vision"))
       ||pkg.isEmpty()||pkg.equals("null"))throw new IOException("Full game preview required");
@@ -17,7 +20,7 @@ final class GameButtons {
   int w=screen.getInt("width"),h=screen.getInt("height");
   JSONArray buttons=action.getJSONArray("buttons");
   int n=buttons.length();
-  if(n<2||n>MAX||pw<=0||ph<=0||w<pw||h<ph)throw new IOException("Expected 2-5 game buttons");
+  if(n<min||n>MAX||pw<=0||ph<=0||w<pw||h<ph)throw new IOException("Invalid number of game buttons");
   GameButtons result=new GameButtons(n);
   for(int i=0;i<n;i++){
    JSONObject b=buttons.getJSONObject(i);

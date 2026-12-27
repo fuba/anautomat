@@ -42,7 +42,7 @@ final class PlannerAction {
    }
    Object seconds=action.remove("record_seconds");
    if(seconds!=null&&(!observation.optBoolean("can_record")||observation.has("region_x")
-       ||!recordsGesture(action.getString("type"))||!(seconds instanceof Integer)||(int)seconds<0||(int)seconds>5))
+       ||!recordsGesture(action.getString("type"))||!(seconds instanceof Integer)||(int)seconds<0||(int)seconds>60))
     throw new IOException("Invalid gesture recording");
    JSONObject decoded=validate(action,observation);
    if(seconds!=null&&(int)seconds>0)decoded.put("record_seconds",seconds);
@@ -65,12 +65,16 @@ final class PlannerAction {
   if(kind.equals("record_screen")){
    if(!observation.optBoolean("can_record")||observation.has("region_x")||action.length()!=3
       ||!(action.get("reason") instanceof String)||!(action.get("seconds") instanceof Integer)
-      ||action.getInt("seconds")<1||action.getInt("seconds")>5)throw new IOException("Recording unavailable or invalid duration");
+      ||action.getInt("seconds")<1||action.getInt("seconds")>60)throw new IOException("Recording unavailable or invalid duration");
    return action;
   }
   if(kind.equals("multi_touch")){
    if(action.length()!=3||!(action.get("reason") instanceof String))throw new IOException("Invalid multi-touch action");
    GameButtons.read(action,observation);
+   return action;
+  }
+  if(kind.equals("decision_loop")){
+   new DecisionPlan(action,observation);
    return action;
   }
   if(kind.equals("play_game")){
@@ -266,6 +270,10 @@ final class PlannerAction {
  }
  static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime,boolean record,
                           boolean check,boolean review)throws JSONException{
+  return schema(code,inspect,game,crop,realtime,record,check,review,false);
+ }
+ static JSONObject schema(boolean code,boolean inspect,boolean game,boolean crop,boolean realtime,boolean record,
+                          boolean check,boolean review,boolean decisions)throws JSONException{
   JSONArray variants=primitives(false);
   if(crop){
    variants=new JSONArray().put(coordinates(action("tap","long_press"),false))
@@ -273,9 +281,14 @@ final class PlannerAction {
        .put(action("ask_user").put("text",field("string")));
    return strict(new JSONObject().put("action",choice(variants)));
   }
-  if(record)variants.put(action("record_screen").put("seconds",field("integer").put("minimum",1).put("maximum",5)));
+  if(record)variants.put(action("record_screen").put("seconds",field("integer").put("minimum",1).put("maximum",60)));
   if(game){
    variants.put(action("multi_touch").put("buttons",buttons(false)));
+   if(decisions){
+    JSONObject move=strict(new JSONObject().put("name",field("string")).put("buttons",buttons(false).put("minItems",1)));
+    variants.put(action("decision_loop").put("mission",field("string"))
+      .put("moves",field("array").put("minItems",1).put("maxItems",12).put("items",move)));
+   }
    if(realtime)variants.put(action("play_game").put("seconds",field("integer").put("minimum",1).put("maximum",90))
       .put("colors",field("array").put("minItems",2).put("maxItems",2).put("items",field("string")))
       .put("mode",field("string").put("enum",new JSONArray().put("flight").put("orbit")))
@@ -323,7 +336,7 @@ final class PlannerAction {
    JSONObject fields=variants.getJSONObject(i);
    String type=fields.getJSONObject("type").getJSONArray("enum").getString(0);
    if(record&&recordsGesture(type))
-    fields.put("record_seconds",field("integer").put("minimum",0).put("maximum",5));
+    fields.put("record_seconds",field("integer").put("minimum",0).put("maximum",60));
    if(type.equals("tap")||type.equals("tap_target")||type.equals("macro")||type.equals("form"))
     fields.put("finish_when",nullable("string"));
   }

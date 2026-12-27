@@ -67,6 +67,15 @@ public final class GameCapture extends Service {
     int pos=y*rowStride+x*pixelStride;
     pixels[y*w+x]=Color.rgb(b.get(pos)&255,b.get(pos+1)&255,b.get(pos+2)&255);
    }
+   if(session.loop!=null){
+    Bitmap bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888);
+    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();
+    try{if(!bitmap.compress(Bitmap.CompressFormat.JPEG,65,out))throw new IllegalStateException();}
+    finally{bitmap.recycle();}
+    String jpeg=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+    session.agent.handler.post(()->session.loop.frame(jpeg,now));
+    return;
+   }
    org.json.JSONObject data=session.sensors.read(pixels,w,h,now-session.started);
    session.agent.handler.post(()->session.frame(data,now));
   }catch(Exception e){session.agent.handler.post(()->{if(session.active())session.interrupt();});}

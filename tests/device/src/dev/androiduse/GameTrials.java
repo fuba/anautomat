@@ -87,7 +87,7 @@ final class GameTrials extends GameSession {
   tick++;agent.handler.post(this::next);
  }
  static int awaitRecording(Instrumentation test,AgentService a,int step)throws Exception{
-  long deadline=SystemClock.uptimeMillis()+11000;
+  long deadline=SystemClock.uptimeMillis()+26000;
   int[] frames={0};
   while(SystemClock.uptimeMillis()<deadline){
    test.runOnMainSync(()->{
@@ -300,6 +300,30 @@ final class GameTrials extends GameSession {
   }finally{test.runOnMainSync(()->{if(a.gameSession!=null)a.gameSession.cancel();});}
  }
  static String run(Instrumentation test,Activity host)throws Exception{
+  test.runOnMainSync(()->{
+   try{
+    Host a=new Host(host);
+    a.lastObservation=new JSONObject("{package:course,width:180,height:320,preview_width:180,preview_height:320,game_preview:true,vision:image}");
+    JSONObject plan=new JSONObject("{type:decision_loop,reason:Test,mission:Exit,moves:[{name:LEFT,buttons:[{x:30,y:80,start_ms:0,hold_ms:36}]}]}");
+    List<String> events=new ArrayList<>();
+    GameSession session=new GameSession(a,plan,0,"course"){
+     boolean safe(){return true;}
+     void act(String name,long stamp){events.add(name);}
+     void finish(String reason){events.add(reason);end(reason);}
+    };
+    a.gameSession=session;session.ready=true;
+    DecisionLoop loop=session.loop;
+    long now=SystemClock.uptimeMillis();
+    loop.receive("LEFT",200,now-600,0);
+    loop.receive("WAIT",200,now,0);
+    loop.receive(null,429,now,2000);
+    if(session.stale!=1||!events.isEmpty()||loop.next<now+2000)throw new AssertionError("Late input or backoff");
+    loop.receive("LEFT",200,now,0);
+    loop.receive("SUCCESS",200,now,0);
+    loop.receive("LEFT",200,now,0);
+    if(!events.equals(Arrays.asList("LEFT","SUCCESS"))||!loop.closed)throw new AssertionError("Decision outcomes "+events);
+   }catch(Exception e){throw new AssertionError(e);}
+  });
   StringBuilder report=new StringBuilder();
   for(boolean orbit:new boolean[]{false,true}){
    GameTrials[] box={null};

@@ -303,7 +303,7 @@ public class AgentService extends AccessibilityService {
  private void reviewFailure(int id)throws JSONException{
   failureIn="";attemptedIn="";
   awaitingReview=true;
-  executeNow(new JSONObject().put("type","record_screen").put("seconds",2)
+  executeNow(new JSONObject().put("type","record_screen").put("seconds",15)
     .put("reason",I18n.text(this,"clip_failure")),id);
  }
  void armRecording(String instruction){
@@ -581,7 +581,7 @@ public class AgentService extends AccessibilityService {
    boolean failed=same&&!failureIn.isEmpty()&&failureIn.equals(request.optString("package"));
    failureIn="";
    if(attempted&&!failed)request.put("check_result",true);
-   if(clip!=null&&(awaitingReview||attempted||failed)){
+   if(clip!=null&&(awaitingReview||attempted||failed||clip.fromDecision)){
     awaitingReview=true;
     request.put("review_clip",true);
    }
@@ -595,7 +595,7 @@ public class AgentService extends AccessibilityService {
    // Observe movement before the planner can choose a single-frame action or enter play_game.
    // Reuse this observation's step. Only the fresh screen after capture is submitted.
    if(clip==null&&!recordedThisGoal&&allowed&&request.optBoolean("game_preview")){
-    executeNow(new JSONObject().put("type","record_screen").put("seconds",2)
+    executeNow(new JSONObject().put("type","record_screen").put("seconds",15)
       .put("reason",I18n.text(this,"clip_first")),id);
     if(attempted&&running&&generation==id)attemptedIn=request.optString("package");
     return;
@@ -670,7 +670,7 @@ public class AgentService extends AccessibilityService {
   if(!running||id!=generation)return;
   try{String type=a.getString("type");
    boolean attempt=MacroPlan.TYPES.contains(type)||type.equals("macro")||type.equals("multi_touch")
-      ||type.equals("tap_icon")||type.equals("play_game")||type.equals("run_code")||type.equals("screen_loop");
+      ||type.equals("tap_icon")||(type.equals("play_game")||type.equals("decision_loop"))||type.equals("run_code")||type.equals("screen_loop");
    attemptedIn=attempt&&allowClips?lastObservation.optString("package",""):"";
    if(type.equals("show_overlay")){
     OverlayPlan plan=new OverlayPlan(a,screenWidth,screenHeight);
@@ -685,7 +685,7 @@ public class AgentService extends AccessibilityService {
    }
    boolean canRecordGesture=PlannerAction.recordsGesture(type);
    if(canRecordGesture&&allowClips&&lastObservation.optBoolean("can_record")&&!recordNextIn.isEmpty()
-      &&recordNextIn.equals(lastObservation.optString("package"))&&!a.has("record_seconds"))a.put("record_seconds",2);
+      &&recordNextIn.equals(lastObservation.optString("package"))&&!a.has("record_seconds"))a.put("record_seconds",15);
    if(!type.equals("ask_user")&&!type.equals("done")&&!type.equals("blocked"))message("action",a.optString("reason"));
    log(type+" • "+a.optString("reason"));remember(a);
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
@@ -716,8 +716,9 @@ public class AgentService extends AccessibilityService {
     }
     return;
    }
-   if(type.equals("play_game")){
-    if(gameFrame==null||!AutomationSettings.codeEnabled(this)||gameSession!=null){
+   if((type.equals("play_game")||type.equals("decision_loop"))){
+    if(gameFrame==null||!gameFrame.pkg.equals(lastObservation.optString("package"))||gameSession!=null
+        ||(type.equals("decision_loop")?!Connections.get(this).apiSelected():!AutomationSettings.codeEnabled(this))){
      replan(id,"action_failed",failure(type,"failed","Game capture unavailable"));return;
     }
     GameSession session=new GameSession(this,a,id,gameFrame.pkg);

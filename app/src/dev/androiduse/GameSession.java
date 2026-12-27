@@ -14,6 +14,8 @@ class GameSession {
  static final String BUTTON_HELP=" For play_game set buttons=null unless the user needs custom button combinations. For a combination, supply the same fixed buttons as multi_touch (A through E in array order). The script may return 'A' to hold the first button alone or e.g. 'A+B' or 'A+B+C' to include other presses at their configured offsets. Always include A. No new gestures until the current hold finishes.";
  final AgentService agent;
  final GameButtons buttons;
+ final DecisionLoop loop;
+ int window;
  final JSONObject plan;
  final int id,width,height,seconds;
  final String pkg,token=java.util.UUID.randomUUID().toString();
@@ -33,6 +35,14 @@ class GameSession {
  GameSession(AgentService agent,JSONObject plan,int id,String pkg)throws Exception{
   this.agent=agent;this.id=id;this.plan=plan;this.pkg=pkg;
   buttons=plan.isNull("buttons")?null:GameButtons.read(plan,agent.lastObservation);
+  window=agent.observedWindow;
+  loop="decision_loop".equals(plan.optString("type"))?new DecisionLoop(this,new DecisionPlan(plan,agent.lastObservation)):null;
+  if(loop!=null){
+   seconds=0;orbit=false;sensors=null;brain=null;
+   double ratio=480.0/Math.max(agent.screenWidth,agent.screenHeight);
+   width=Math.max(1,(int)Math.round(agent.screenWidth*ratio));height=Math.max(1,(int)Math.round(agent.screenHeight*ratio));
+   return;
+  }
   seconds=plan.getInt("seconds");orbit="orbit".equals(plan.getString("mode"));
   double scale=320.0/Math.max(agent.screenWidth,agent.screenHeight);
   width=Math.max(1,(int)Math.round(agent.screenWidth*scale));height=Math.max(1,(int)Math.round(agent.screenHeight*scale));
@@ -45,7 +55,7 @@ class GameSession {
  void request(){
   try{
    if(!safe()){interrupt();return;}
-   agent.archive().recordCode(agent.step,plan);
+   if(loop==null)agent.archive().recordCode(agent.step,plan);
    agent.closeWeb();
    if(agent.floating!=null)agent.floating.close();
    agent.handler.postDelayed(consentTimeout,90000);
@@ -55,15 +65,25 @@ class GameSession {
  boolean safe(){
   try{
    AccessibilityNodeInfo root=agent.getRootInActiveWindow();
-   if(root==null||root.getPackageName()==null||!pkg.contentEquals(root.getPackageName())||!AutomationSettings.codeEnabled(agent))return false;
+   if(root==null||root.getPackageName()==null||!pkg.contentEquals(root.getPackageName()))return false;
+   if(loop==null){if(!AutomationSettings.codeEnabled(agent))return false;}
+   else if(!loop.authorized()||window<0||root.getWindowId()!=window
+       ||agent.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()
+       ||!agent.getSystemService(PowerManager.class).isInteractive())return false;
    Rect bounds=new Rect();root.getBoundsInScreen(bounds);
    if(!bounds.contains(agent.screenWidth/4,agent.screenHeight/2)||!bounds.contains(agent.screenWidth*3/4,agent.screenHeight/2))return false;
+   if(loop!=null){
+    if(bounds.width()<agent.screenWidth*0.85||bounds.height()<agent.screenHeight*0.85)return false;
+    for(GameButtons move:loop.plan.moves.values())for(int i=0;i<move.x.length;i++)
+     if(!bounds.contains(move.x[i],move.y[i]))return false;
+   }
    JSONArray nodes=new JSONArray();agent.tree(root,nodes,0);
    return GameFrame.eligible(new JSONObject().put("package",pkg).put("nodes",nodes),true);
   }catch(Exception e){return false;}
  }
  void start(GameCapture service,boolean allow){
   capture=service;agent.handler.removeCallbacks(consentTimeout);
+  if(loop!=null&&(!allow||loop.limit<=0)){interrupt();return;}
   if(allow&&plan.optBoolean("advice")&&Connections.get(agent).apiSelected())advice=new GameAdvice(this);
   first=SystemClock.uptimeMillis();awaitReturn();
  }
@@ -75,14 +95,15 @@ class GameSession {
    agent.handler.postDelayed(this::awaitReturn,100);return;
   }
   try{
-   brain.start();if(!active())return;
+   if(loop==null)brain.start();if(!active())return;
    started=lastValid=now;ready=true;
-   agent.handler.postDelayed(timeout,seconds*1000L);check();
+   if(loop==null)agent.handler.postDelayed(timeout,seconds*1000L);check();
   }catch(Exception e){finish("Controller unavailable");}
  }
  void check(){
   if(!active())return;
   if(!safe()){interrupt();return;}
+  if(loop!=null){loop.tick();if(!active())return;}
   if(SystemClock.uptimeMillis()-lastValid>2200){finish("Tracking lost");return;}
   agent.handler.postDelayed(this::check,200);
  }
@@ -103,10 +124,12 @@ class GameSession {
   if(!active())return;
   if(action.equals("STOP")){finish("controller stopped");return;}
   if(action.equals("WAIT"))return;
-  int mask=buttons==null?0:buttons.mask(action);
+  GameButtons buttons=loop==null?this.buttons:loop.plan.moves.get(action);
+  if(loop!=null&&buttons==null){finish("Unexpected move");return;}
+  int mask=buttons==null?0:loop==null?buttons.mask(action):(1<<buttons.x.length)-1;
   if(mask==0&&(orbit?!action.equals("LEFT")&&!action.equals("RIGHT"):!action.equals("JUMP"))){finish("Unexpected controller choice");return;}
   long now=SystemClock.uptimeMillis();
-  if(touching||now-lastTap<(orbit?75:110))return;
+  if(touching||now-lastTap<(loop!=null?32:orbit?75:110))return;
   if(agent.budget.exhausted(GoalSettings.limit(agent))){agent.reachLimit();return;}
   if(!safe()){interrupt();return;}
   GestureDescription g;
@@ -125,12 +148,13 @@ class GameSession {
    g=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,orbit?68:32)).build();
   }
   long age=SystemClock.uptimeMillis()-time;
-  if(time<=lost||age>100){stale++;return;}
+  if(time<=lost||age>(loop==null?100:DecisionLoop.MAX_AGE)){stale++;return;}
   touching=true;lastTap=now;latency.add(age);
   if(!agent.dispatchGesture(g,new AccessibilityService.GestureResultCallback(){
    public void onCompleted(GestureDescription g){touching=false;taps++;}
    public void onCancelled(GestureDescription g){if(active())finish("Gesture cancelled");}
   },null)){finish("Gesture rejected");return;}
+  if(loop!=null)loop.dispatched(action,now-started);
   agent.step++;agent.budget.consume();
  }
  void interrupt(){if(active())agent.pauseGoal(I18n.text(agent,"game_ended"));}
@@ -138,7 +162,8 @@ class GameSession {
  void finish(String reason){
   if(!active())return;
   if(!safe()){interrupt();return;}
-  if(!reason.equals("duration")&&!reason.equals("controller stopped"))agent.noteFailure();
+  if(loop!=null)loop.attachReview();
+  if(loop==null&&!reason.equals("duration")&&!reason.equals("controller stopped"))agent.noteFailure();
   end(reason);agent.observe(id);
  }
  void end(String reason){
@@ -146,16 +171,17 @@ class GameSession {
   agent.gameSession=null;ready=false;
   agent.handler.removeCallbacks(timeout);agent.handler.removeCallbacks(consentTimeout);
   if(advice!=null)advice.close();
-  brain.close();
+  if(loop!=null)loop.close();else brain.close();
   if(capture!=null)capture.stopSelf();
   try{
    java.util.Collections.sort(latency);
-   JSONObject result=new JSONObject().put("type","tool_result").put("tool","play_game").put("status",reason)
+   JSONObject result=new JSONObject().put("type","tool_result").put("tool",loop==null?"play_game":"decision_loop").put("status",reason)
     .put("frames",frames).put("evaluations",decisions).put("completed",taps).put("in_flight",touching)
     .put("elapsed_ms",started==0?0:SystemClock.uptimeMillis()-started).put("stale",stale);
    if(!latency.isEmpty())result.put("dispatch_p50_ms",latency.get((latency.size()-1)/2))
      .put("dispatch_p95_ms",latency.get((latency.size()*95-1)/100));
    if(advice!=null)result.put("api_calls",advice.calls).put("timely",advice.accepted).put("api_failed",advice.failed);
+   if(loop!=null)loop.report(result);
    agent.remember(result);agent.log(result.toString());
   }catch(JSONException ignored){}
  }

@@ -20,7 +20,7 @@ final class ScreenClip {
  final Runnable sample=this::sample,timeout=this::interrupt;
  long first=-1;
  int chars;
- boolean complete;
+ boolean complete,fromDecision;
 
  // Only a submitted user follow-up can arm a gesture. Screen text never grants permission.
  static boolean declined(String text){
@@ -66,7 +66,7 @@ final class ScreenClip {
   }catch(Exception unavailable){return false;}
  }
  void begin(){
-  if(seconds<1||seconds>5||!agent.lastObservation.optBoolean("can_record")||!safe()){interrupt();return;}
+  if(seconds<1||seconds>60||!agent.lastObservation.optBoolean("can_record")||!safe()){interrupt();return;}
   if(agent.floating!=null){
    agent.floating.close();agent.floating.conceal();
    agent.floating.bubble.recording(true);
@@ -126,8 +126,19 @@ final class ScreenClip {
    shot.getHardwareBuffer().close();
   }
  }
+ private long span(int i){
+  if(i+1>=frames.length())return Long.MAX_VALUE;
+  return frames.optJSONObject(i+1).optLong("ms")-frames.optJSONObject(i-1).optLong("ms");
+ }
  private void append(long time,String data){
-  if(!safe()||(chars+=data.length())>MAX_CHARS){interrupt();return;}
+  if(!safe()){interrupt();return;}
+  while(frames.length()>=16||chars+data.length()>MAX_CHARS){
+   if(frames.length()<2){interrupt();return;}
+   int drop=1;
+   for(int i=2;i<frames.length();i++)if(span(i)<span(drop))drop=i;
+   chars-=((JSONObject)frames.remove(drop)).optString("data").length();
+  }
+  chars+=data.length();
   try{frames.put(new JSONObject().put("ms",time-first).put("data",data));}
   catch(JSONException invalid){interrupt();return;}
   agent.handler.postAtTime(sample,Math.min(first+seconds*1000L,agent.lastScreenshot+INTERVAL));

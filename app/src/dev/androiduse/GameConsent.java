@@ -18,7 +18,23 @@ public final class GameConsent extends Activity {
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   LinearLayout page=Ui.column(this);int p=Ui.dp(this,24);page.setPadding(p,p,p,p);
   page.addView(Ui.text(this,I18n.text(this,"game_title"),22,Ui.TEXT,true));Ui.gap(page,16);
-  page.addView(Ui.text(this,I18n.text(this,"game_notice",session.pkg,session.seconds),16,Ui.TEXT,false));
+  DecisionLoop loop=session.loop;
+  Spinner frequency=new Spinner(this),budget=new Spinner(this);
+  int[] rates={2,5,10},limits={30,100,300,1000};
+  if(loop!=null){
+   page.addView(Ui.text(this,I18n.text(this,"decision_notice",session.pkg),16,Ui.TEXT,false));
+   page.addView(Ui.text(this,loop.plan.mission,15,Ui.TEXT,true));
+   for(String name:loop.plan.moves.keySet()){
+    GameButtons m=loop.plan.moves.get(name);
+    for(int i=0;i<m.x.length;i++)page.addView(Ui.text(this,I18n.text(this,"game_button",name,m.x[i],m.y[i],m.start[i],m.hold[i]),14,Ui.TEXT,false));
+   }
+   page.addView(Ui.text(this,I18n.text(this,"decision_rate"),14,Ui.TEXT,true));
+   frequency.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"2","5","10"}));
+   frequency.setSelection(1);page.addView(frequency);
+   page.addView(Ui.text(this,I18n.text(this,"decision_limit"),14,Ui.TEXT,true));
+   budget.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"30","100","300","1000"}));
+   page.addView(budget);
+  }else page.addView(Ui.text(this,I18n.text(this,"game_notice",session.pkg,session.seconds),16,Ui.TEXT,false));
   GameButtons buttons=session.buttons;
   if(buttons!=null){
    Ui.gap(page,12);
@@ -28,19 +44,26 @@ public final class GameConsent extends Activity {
        buttons.start[i],buttons.hold[i]),14,Ui.TEXT,false));
   }
   CheckBox api=new CheckBox(this);
-  if(session.plan.optBoolean("advice")&&Connections.get(this).apiSelected()){
+  if(loop!=null){
+   api.setText(I18n.text(this,"decision_approve"));api.setTextColor(Ui.TEXT);page.addView(api);
+  }else if(session.plan.optBoolean("advice")&&Connections.get(this).apiSelected()){
    api.setText(I18n.text(this,"game_advice"));api.setTextColor(Ui.TEXT);page.addView(api);
   }
   Ui.gap(page,20);
   Button start=Ui.button(this,I18n.text(this,"game_start"),true,()->{
    if(!session.active()){finish();return;}
    advice=api.isChecked();
+   if(loop!=null){
+    if(!advice||!loop.authorized())return;
+    loop.rate=rates[frequency.getSelectedItemPosition()];loop.limit=limits[budget.getSelectedItemPosition()];
+   }
    try{
    MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);
    Intent prompt=Build.VERSION.SDK_INT>=34?manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()):manager.createScreenCaptureIntent();
    startActivityForResult(prompt,1);
    }catch(RuntimeException unavailable){session.interrupt();finish();}
   });
+  if(loop!=null){start.setEnabled(false);api.setOnCheckedChangeListener((v,checked)->start.setEnabled(checked));}
   start.setFilterTouchesWhenObscured(true);
   page.addView(start);Ui.gap(page,8);
   page.addView(Ui.button(this,getString(android.R.string.cancel),false,this::finish));
