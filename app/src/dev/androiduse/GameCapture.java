@@ -27,7 +27,7 @@ public final class GameCapture extends Service {
   if(session!=null)return START_NOT_STICKY;
   session=agent.gameSession;
   try{
-   String name=I18n.text(this,"game_title");
+   String name=I18n.text(this,session.loop==null?"game_title":"decision_title");
    getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("capture",name,NotificationManager.IMPORTANCE_LOW));
    Intent stop=new Intent(this,GameCapture.class).setAction("stop").putExtra("session",session.token);
    PendingIntent action=PendingIntent.getService(this,77,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);

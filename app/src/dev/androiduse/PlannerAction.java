@@ -16,6 +16,8 @@ final class PlannerAction {
   JSONObject envelope=AutomationJson.object(result,50000);
   JSONObject action=envelope.getJSONObject("action");
   try{
+   if(observation.optBoolean("decision_required")&&!java.util.Arrays.asList("decision_loop","ask_user","blocked").contains(action.getString("type")))
+    throw new IOException("Decision mapping required");
    boolean check=observation.optBoolean("check_result");
    boolean review=observation.optBoolean("review_clip");
    if(envelope.length()!=1+(check?1:0)+(review?1:0))throw new IOException("Unexpected response fields");
@@ -282,13 +284,9 @@ final class PlannerAction {
    return strict(new JSONObject().put("action",choice(variants)));
   }
   if(record)variants.put(action("record_screen").put("seconds",field("integer").put("minimum",1).put("maximum",60)));
+  if(decisions)variants.put(decisionFields());
   if(game){
    variants.put(action("multi_touch").put("buttons",buttons(false)));
-   if(decisions){
-    JSONObject move=strict(new JSONObject().put("name",field("string")).put("buttons",buttons(false).put("minItems",1)));
-    variants.put(action("decision_loop").put("mission",field("string"))
-      .put("moves",field("array").put("minItems",1).put("maxItems",12).put("items",move)));
-   }
    if(realtime)variants.put(action("play_game").put("seconds",field("integer").put("minimum",1).put("maximum",90))
       .put("colors",field("array").put("minItems",2).put("maxItems",2).put("items",field("string")))
       .put("mode",field("string").put("enum",new JSONArray().put("flight").put("orbit")))
@@ -365,6 +363,15 @@ final class PlannerAction {
   return variants;
  }
 
+ private static JSONObject decisionFields()throws JSONException{
+  JSONObject move=strict(new JSONObject().put("name",field("string")).put("buttons",buttons(false).put("minItems",1)));
+  return action("decision_loop").put("mission",field("string"))
+    .put("moves",field("array").put("minItems",1).put("maxItems",12).put("items",move));
+ }
+ static JSONObject mappingSchema()throws JSONException{
+  JSONArray variants=new JSONArray().put(decisionFields()).put(action("ask_user").put("text",field("string"))).put(action("blocked"));
+  return strict(new JSONObject().put("action",choice(variants)));
+ }
  private static JSONObject buttons(boolean optional)throws JSONException{
   JSONObject item=new JSONObject().put("x",field("integer")).put("y",field("integer"))
    .put("start_ms",field("integer").put("minimum",0).put("maximum",GameButtons.MAX_MS-32))

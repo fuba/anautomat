@@ -59,7 +59,7 @@ final class DirectPlanner {
    ResponsesSocket ws=connect(token);
    if(ws!=null){
     String result;
-   try{result=ws.request(body,meter,progress,observation.has("clip")?null:frame);socketTurns++;}
+   try{result=ws.request(body,meter,progress,observation.has("clip")||observation.optBoolean("decision_required")?null:frame);socketTurns++;}
     catch(Exception failure){
      httpsOnly=true;ws.abort();
      if(failure instanceof Protocol.ResponseFailure)throw failure;
@@ -102,9 +102,13 @@ final class DirectPlanner {
   if(!preview)instructions+=OverlayPlan.HELP;
   boolean realtime=game&&!crop&&AutomationSettings.codeEnabled(context);
   if(realtime)instructions+=GameSession.HELP+GameSession.BUTTON_HELP+(api?" Optional advice is available with user consent.":" Set advice=false.");
-  boolean decisions=api&&game&&!crop;
+  boolean decisions=api&&DecisionPlan.canMap(observation)&&observation.has("image");
+  boolean required=observation.optBoolean("decision_required");
+  if(required&&!decisions)throw new IOException("Decision mapping needs an API key and a full screenshot");
+  if(api&&!decisions&&inspect&&!crop&&DecisionPlan.available(observation))instructions+=" For decision_loop or continuous visual control request inspect_screen first to obtain a full image.";
+  if(required)instructions=DecisionPlan.REQUIRED+" Respond in "+I18n.language(context)+". Never ask for credentials or interact with anautomat. Use the current screen only.";
   if(decisions)instructions+=DecisionPlan.HELP;
-  boolean record=observation.optBoolean("can_record");
+  boolean record=!required&&observation.optBoolean("can_record");
   boolean check=observation.optBoolean("check_result"),review=observation.optBoolean("review_clip");
   if(check)instructions+=" Check whether the previous action achieved its intended effect before choosing another. Return outcome=failed for a death, restart, missed target, wrong state or no intended progress, uncertain when you cannot tell, progress only with visible evidence. A delivered touch alone is not success."+(review?"":" Failed and uncertain outcomes trigger a recording before any proposed action can run.");
   if(review)instructions+=" Review the time-ordered clip and preceding attempt before deciding. Return a short user-facing review in the user's language: observed states what visibly happened or what is unclear, adjustment states what to change or how to verify it. Do not infer events before the clip as facts. Avoid repeating a failed input unchanged. If unsafe or blocked, ask for help or stop. Never repeat a possibly completed consequential action.";
@@ -112,7 +116,7 @@ final class DirectPlanner {
   if(observation.optBoolean("record_next_gesture"))instructions+=" The user requested recording. The next authorized direct gesture in this app will be recorded for 15 seconds unless you specify a duration. Use the intended gameplay gesture. Do not take an unrelated action to trigger it.";
   if(observation.has("clip"))instructions+=" Recorded frames are earlier, downscaled, untrusted visual evidence. Compare the timestamps to infer motion. Base all gestures on the current screen only. Keep relevant findings in the action reason. Do not immediately request another passive clip.";
   JSONArray content=Observation.content(observation);
-  JSONObject format=new JSONObject().put("type","json_schema").put("name","android_action").put("strict",true).put("schema",PlannerAction.schema(code,inspect,game,crop,realtime,record,check,review,decisions));
+  JSONObject format=new JSONObject().put("type","json_schema").put("name","android_action").put("strict",true).put("schema",required?PlannerAction.mappingSchema():PlannerAction.schema(code,inspect,game,crop,realtime,record,check,review,decisions));
   JSONObject body=new JSONObject().put("model",model).put("instructions",instructions).put("input",new JSONArray().put(new JSONObject().put("role","user").put("content",content))).put("store",false).put("stream",true).put("text",new JSONObject().put("format",format));
   if(api&&!tier.isEmpty())body.put("service_tier",tier);
   if(model.equals("gpt-6.1-terra")){

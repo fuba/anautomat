@@ -13,7 +13,7 @@ final class GoalControls extends LinearLayout {
  final TextView detail,question;
  final LinearLayout reply,composer;
  final EditText answer;
- final CheckBox saveAnswer,clips;
+ final CheckBox saveAnswer,clips,decisions;
  final WorkspacePicker workspace;
  final ModelPicker picker;
  AgentService.Question displayed;
@@ -58,6 +58,15 @@ final class GoalControls extends LinearLayout {
     service.clipDraftJob=clips.isChecked()?WorkspaceBook.get(context).jobId():"";
   });
   if(overlay)buildOverlay(context);else buildDock(context);
+  decisions=new CheckBox(context);decisions.setText(I18n.text(context,"decision_pick"));
+  decisions.setTextSize(12);decisions.setTextColor(Ui.TEXT);decisions.setButtonTintList(ColorStateList.valueOf(Ui.ACCENT));
+  decisions.setSaveEnabled(false);decisions.setFilterTouchesWhenObscured(true);
+  decisions.setOnClickListener(v->{
+   AgentService service=AgentService.instance;
+   if(service!=null&&!WorkspaceBook.locked())
+    service.decisionDraftJob=decisions.isChecked()?WorkspaceBook.get(context).jobId():"";
+  });
+  composer.addView(decisions);
   composer.addView(clips);
   refresh();
  }
@@ -139,6 +148,8 @@ final class GoalControls extends LinearLayout {
  void refresh(){
   Context context=getContext();AgentService service=AgentService.instance;GoalControlState.Mode mode=mode(service);boolean active=mode!=GoalControlState.Mode.IDLE;
   if(overlay)workspace.refresh(active);
+  decisions.setVisibility(!active&&service!=null&&Connections.get(context).apiSelected()?VISIBLE:GONE);
+  if(!active&&service!=null)decisions.setChecked(!service.decisionDraftJob.isEmpty()&&service.decisionDraftJob.equals(WorkspaceBook.get(context).jobId()));
   clips.setVisibility(active||service==null?GONE:VISIBLE);
   if(!active&&service!=null)clips.setChecked(!service.clipDraftJob.isEmpty()&&service.clipDraftJob.equals(WorkspaceBook.get(context).jobId()));
   if(active&&!goal.getText().toString().equals(service.goal))goal.setText(service.goal);

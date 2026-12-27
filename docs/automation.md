@@ -20,7 +20,11 @@ Up to 16 time-spaced frames fit in a 700,000-character image budget. The phone s
 
 ## Visual decision loop
 
-Select an OpenAI API key and ask for a timed visual task on a stable, full game preview. For example, “Use decision_loop to reach the exit. Map left, right, flip and moving flips. Stop on death or a room change.” Only automate offline play where permitted. The planner can propose this tool automatically. No script or code execution permission is required.
+Select an OpenAI API key, open the target app and use the floating menu. Check **Use Decisions API on this screen (paid)** and run a Goal such as “Keep the gauge near 50 with the plus and minus controls. Stop when the timer ends.” The option is shared with the main Goal composer and resets for the next run. If you start from the main app, switch to the target and resume when prompted.
+
+The planner receives a full screenshot to map controls. It can propose a decision loop, ask a question or explain a block. It cannot substitute an ordinary tap. The loop starts only after you approve the mapped controls, request limit and display capture. When a started loop returns to the planner, the normal tool set is available again. Without the checkbox the planner may still choose the tool on eligible images or request a screenshot first. Neither path requires a game preview, a visual surface, a particular label count, clip recording or code execution.
+
+The run log separates mapping from consent, waiting for frames and the first Decisions API request. Initial planning can incur a charge before the control list appears. Use a stable foreground window without password or editable fields. System, permission, installer, cropped and incomplete screens are excluded. Use only for permitted, reversible tasks.
 
 Check the target app, mission and every proposed touch location and duration. Select 2, 5 or 10 requests per second and a session cap of 30, 100, 300, 1,000, 10,000 or 100,000 attempts. The default is 5 requests per second with up to 100,000 attempts per session. Retries count toward the cap. Charges can be substantial. Select a smaller budget before approving if needed. Ordinary planning calls are separate. Each session needs explicit approval and Android display sharing. Hide notifications and private content. Full-screen capture can include overlays. The app checks the foreground package, window, bounds and input fields, but cannot detect all sensitive content.
 

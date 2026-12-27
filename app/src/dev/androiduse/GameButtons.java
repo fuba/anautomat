@@ -10,17 +10,20 @@ final class GameButtons {
  private GameButtons(int n){x=new int[n];y=new int[n];hold=new int[n];start=new int[n];}
 
  static GameButtons read(JSONObject action,JSONObject screen)throws Exception{
-  return read(action,screen,2);
+  return read(action,screen,false);
  }
- static GameButtons read(JSONObject action,JSONObject screen,int min)throws Exception{
+ static GameButtons read(JSONObject action,JSONObject screen,boolean decision)throws Exception{
   String pkg=screen.optString("package","");
-  if(!screen.optBoolean("game_preview")||screen.has("region_x")||!"image".equals(screen.optString("vision"))
-      ||pkg.isEmpty()||pkg.equals("null"))throw new IOException("Full game preview required");
-  int pw=screen.getInt("preview_width"),ph=screen.getInt("preview_height");
+  if((!decision&&!screen.optBoolean("game_preview"))||screen.has("region_x")||!"image".equals(screen.optString("vision"))
+      ||pkg.isEmpty()||pkg.equals("null"))throw new IOException("Full screen required");
   int w=screen.getInt("width"),h=screen.getInt("height");
+  int pw=screen.has("preview_width")?screen.getInt("preview_width"):w;
+  int ph=screen.has("preview_height")?screen.getInt("preview_height"):h;
+  if(screen.has("preview_width")!=screen.has("preview_height")||(!decision&&!screen.has("preview_width")))
+   throw new IOException("Incomplete preview size");
   JSONArray buttons=action.getJSONArray("buttons");
   int n=buttons.length();
-  if(n<min||n>MAX||pw<=0||ph<=0||w<pw||h<ph)throw new IOException("Invalid number of game buttons");
+  if(n<(decision?1:2)||n>MAX||pw<=0||ph<=0||w<pw||h<ph)throw new IOException("Invalid button count or image dimensions");
   GameButtons result=new GameButtons(n);
   for(int i=0;i<n;i++){
    JSONObject b=buttons.getJSONObject(i);

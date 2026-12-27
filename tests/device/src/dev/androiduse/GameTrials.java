@@ -306,7 +306,11 @@ final class GameTrials extends GameSession {
         ||DecisionLoop.hasBudget(0,100001)||DecisionLoop.hasBudget(30,30)||DecisionLoop.hasBudget(0,0))
      throw new AssertionError("Decision request cap");
     Host a=new Host(host);
-    a.lastObservation=new JSONObject("{package:course,width:180,height:320,preview_width:180,preview_height:320,game_preview:true,vision:image}");
+    a.lastObservation=new JSONObject("{package:course,width:180,height:320,vision:image,nodes:[{text:Start},{text:Stop},{text:Count},{text:Reset}],decision_required:true}");
+    Bitmap plain=Bitmap.createBitmap(180,320,Bitmap.Config.ARGB_8888);
+    try{AgentService.encodeMapping(plain,a.lastObservation);}finally{plain.recycle();}
+    if(a.lastObservation.has("game_preview")||!DecisionPlan.canMap(a.lastObservation)
+       ||a.lastObservation.getInt("preview_width")!=180)throw new AssertionError("Ordinary mapping");
     JSONObject plan=new JSONObject("{type:decision_loop,reason:Test,mission:Exit,moves:[{name:LEFT,buttons:[{x:30,y:80,start_ms:0,hold_ms:36}]}]}");
     List<String> events=new ArrayList<>();
     GameSession session=new GameSession(a,plan,0,"course"){

@@ -1,11 +1,10 @@
-## Live Monitor
+## Use Decisions API on ordinary app screens
 
-Watch a text stream of automation events on another device. Open **Live Monitor** in Settings or the floating menu before starting a Goal. Choose Wi-Fi, Bluetooth LE or both.
+Choose an OpenAI API key, open the target app and check **Use Decisions API on this screen (paid)** in the floating Goal composer. Describe the task and when to stop.
 
-- Scan the Wi-Fi QR on the same trusted LAN, or open the [Bluetooth pairing page](https://fuba.github.io/anautomat/live/) in a Web Bluetooth browser.
-- Filter events, pause scrolling and follow decision latency. Input contents, screenshots and free-form logs stay out of the stream.
-- Sharing is off by default. Opening the sharing screen pauses active automation. Closing it keeps the session available across runs. Stop sharing to invalidate links. Local traffic can be observed, so use trusted networks and devices.
+- The first planning step maps controls, asks for missing information or explains why it cannot proceed. Ordinary actions cannot replace the requested mapping.
+- The decision loop no longer depends on game detection, texture or label count. The log distinguishes mapping, approval and the first image request.
 
-Wi-Fi streaming and BLE advertising were tested on an emulator. Physical BLE notification delivery remains unverified. See the [setup and privacy guide](https://github.com/fuba/anautomat/blob/v1.7.0-beta.11/docs/live.md).
+Planning can incur charges before approval. Continuous image requests require separate approval. Check the rate and total request limit. The default cap is 100,000 attempts. Tested on synthetic UI data and simulated responses. Live paid calls remain unverified. [Setup and restrictions](https://github.com/fuba/anautomat/blob/v1.7.0-beta.12/docs/automation.md#visual-decision-loop)
 
 Enable **Include beta updates** in **Settings → Updates** or install **anautomat.apk** below over your existing release.

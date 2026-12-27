@@ -17,7 +17,7 @@ public final class GameConsent extends Activity {
   if(session==null||!session.matches(getIntent())||state!=null){finish();return;}
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   LinearLayout page=Ui.column(this);int p=Ui.dp(this,24);page.setPadding(p,p,p,p);
-  page.addView(Ui.text(this,I18n.text(this,"game_title"),22,Ui.TEXT,true));Ui.gap(page,16);
+  page.addView(Ui.text(this,I18n.text(this,session.loop==null?"game_title":"decision_title"),22,Ui.TEXT,true));Ui.gap(page,16);
   DecisionLoop loop=session.loop;
   Spinner frequency=new Spinner(this),budget=new Spinner(this);
   int[] rates={2,5,10},limits={30,100,300,1000,10000,DecisionLoop.MAX_REQUESTS};

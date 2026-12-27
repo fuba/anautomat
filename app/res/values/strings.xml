@@ -267,4 +267,15 @@
  <string name="live_all">Stop all sharing</string>
  <string name="live_service">Enable accessibility first.</string>
  <string name="live_paused">Paused while opening Live Monitor. Return to the target app to resume.</string>
+ <string name="decision_title">Decisions API</string>
+ <string name="decision_pick">Use Decisions API on this screen (paid)</string>
+ <string name="decision_key">Select an OpenAI API key for Decisions API.</string>
+ <string name="decision_unavailable">Decisions API needs an app window without password or editable fields. Open the target screen and resume.</string>
+ <string name="decision_image">Decisions API could not capture the screen.</string>
+ <string name="decision_mapping">Decisions API · Mapping controls on the current screen</string>
+ <string name="decision_invalid">Decisions API · Invalid mapping.</string>
+ <string name="decision_confirm">Decisions API · Review the mapped controls and request limit.</string>
+ <string name="decision_started">Decisions API · Waiting for the first frame</string>
+ <string name="decision_request">Decisions API · Sending the first image request</string>
+ <string name="decision_window">Decisions API · Check the active window and control positions, then resume.</string>
 </resources>

@@ -267,4 +267,15 @@
  <string name="live_all">すべての配信を停止</string>
  <string name="live_service">先にユーザー補助を有効にしてください。</string>
  <string name="live_paused">実況モニターを開いたため一時停止しました。対象アプリに戻って再開してください。</string>
+ <string name="decision_title">Decisions API</string>
+ <string name="decision_pick">この画面で Decisions API を使う（有料）</string>
+ <string name="decision_key">Decisions API を使うには OpenAI API キーを選択してください。</string>
+ <string name="decision_unavailable">Decisions API を使えない画面です。入力欄やパスワード欄のない対象アプリを開いて再開してください。</string>
+ <string name="decision_image">Decisions API 用の画面を取得できませんでした。</string>
+ <string name="decision_mapping">Decisions API · 現在の画面で操作位置を設定中</string>
+ <string name="decision_invalid">Decisions API · 操作位置の設定が無効です。</string>
+ <string name="decision_confirm">Decisions API · 操作一覧とリクエスト上限を確認してください。</string>
+ <string name="decision_started">Decisions API · 最初のフレームを待機中</string>
+ <string name="decision_request">Decisions API · 最初の画像リクエストを送信中</string>
+ <string name="decision_window">Decisions API · 対象ウィンドウと操作位置を確認して再開してください。</string>
 </resources>

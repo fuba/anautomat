@@ -48,6 +48,7 @@ final class DecisionLoop {
    for(int i=Math.max(0,actions.length()-6);i<actions.length();i++)tail.put(actions.get(i));
    content.put(new JSONObject().put("type","input_text").put("text","Previous delay ms "+rtt+". Recent inputs at session ms: "+tail));
    String body=plan.request(content).toString();
+   if(calls==0)session.agent.log(I18n.text(session.agent,"decision_request"));
    busy=true;sent=stamp;calls++;next=now+(1000+rate-1)/rate;
    new Thread(()->fetch(body,stamp),"Decision-loop").start();
   }catch(Exception invalid){session.finish("invalid_frame");}

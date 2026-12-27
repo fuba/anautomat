@@ -54,7 +54,11 @@ class GameSession {
  boolean matches(Intent i){return token.equals(i.getStringExtra("session"));}
  void request(){
   try{
-   if(!safe()){interrupt();return;}
+   if(!safe()){
+    if(loop!=null)agent.pauseGoal(I18n.text(agent,"decision_window"));
+    else interrupt();
+    return;
+   }
    if(loop==null)agent.archive().recordCode(agent.step,plan);
    agent.closeWeb();
    if(agent.floating!=null)agent.floating.close();
@@ -78,7 +82,8 @@ class GameSession {
      if(!bounds.contains(move.x[i],move.y[i]))return false;
    }
    JSONArray nodes=new JSONArray();agent.tree(root,nodes,0);
-   return GameFrame.eligible(new JSONObject().put("package",pkg).put("nodes",nodes),true);
+   JSONObject screen=new JSONObject().put("package",pkg).put("nodes",nodes);
+   return loop==null?GameFrame.eligible(screen,true):DecisionPlan.available(screen);
   }catch(Exception e){return false;}
  }
  void start(GameCapture service,boolean allow){
@@ -91,12 +96,16 @@ class GameSession {
   if(!active())return;
   long now=SystemClock.uptimeMillis();
   if(!safe()){
-   if(now-first>4500){interrupt();return;}
+   if(now-first>4500){
+    if(loop!=null)agent.pauseGoal(I18n.text(agent,"decision_window"));else interrupt();
+    return;
+   }
    agent.handler.postDelayed(this::awaitReturn,100);return;
   }
   try{
    if(loop==null)brain.start();if(!active())return;
    started=lastValid=now;ready=true;
+   if(loop!=null){agent.decisionRequired=false;agent.log(I18n.text(agent,"decision_started"));}
    if(loop==null)agent.handler.postDelayed(timeout,seconds*1000L);check();
   }catch(Exception e){finish("Controller unavailable");}
  }
@@ -122,7 +131,7 @@ class GameSession {
  }
  void act(String action,long time){
   if(!active())return;
-  if(action.equals("STOP")){finish("controller stopped");return;}
+  if(loop==null&&action.equals("STOP")){finish("controller stopped");return;}
   if(action.equals("WAIT"))return;
   GameButtons buttons=loop==null?this.buttons:loop.plan.moves.get(action);
   if(loop!=null&&buttons==null){finish("Unexpected move");return;}
@@ -134,7 +143,7 @@ class GameSession {
   if(!safe()){interrupt();return;}
   GestureDescription g;
   if(mask!=0){
-   try{g=GameGesture.build(agent,pkg,buttons,mask);}
+   try{g=GameGesture.build(agent,pkg,buttons,mask,loop==null?-1:window);}
    catch(Exception e){interrupt();return;}
   }else{
    int x=agent.screenWidth*(orbit?(action.equals("LEFT")?1:3):2)/4,y=agent.screenHeight/2;

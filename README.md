@@ -84,7 +84,7 @@ The updater accepts only this repository's versioned release assets for the sele
 
 ## Controls
 
-For fast visual tasks on a stable game-like screen, select an OpenAI API key and ask for [decision_loop](docs/automation.md#visual-decision-loop). Review the proposed controls and paid request limits before approving screen sharing.
+For fast visual tasks, select an OpenAI API key and check **Use Decisions API on this screen (paid)** in the floating menu over the target app. This requests [decision_loop](docs/automation.md#visual-decision-loop) directly. Review the proposed controls and paid request limits before approving screen sharing.
 
 For motion-sensitive tasks, check the screen recording option under the Goal input before pressing **Run**. This sends clips to OpenAI for that Goal. The first eligible game preview records 15 seconds automatically. When a screen action fails or the planner is unsure it worked, the planner reviews a clip before continuing in the same eligible window. Check the log for what it observed and how it plans to adjust. On a game preview, try “Hold right for 800 ms and tap jump after 200 ms while still holding right.” [Clip privacy, timing and multi-touch controls](docs/automation.md#short-screen-clips-for-the-planner)
 

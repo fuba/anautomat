@@ -25,7 +25,8 @@ public class AgentService extends AccessibilityService {
  private String finishMarker,finishPackage;
  long lastScreenshot;
  boolean allowClips;
- String clipDraftJob="";
+ String clipDraftJob="",decisionDraftJob="";
+ boolean decisionRequired;
  private boolean recordedThisGoal;
  private String attemptedIn="",failureIn="";
  private int lastObservationWindow=-1;
@@ -332,6 +333,8 @@ public class AgentService extends AccessibilityService {
    if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
+  decisionRequired=planner.api&&!decisionDraftJob.isEmpty()&&decisionDraftJob.equals(book().jobId());
+  decisionDraftJob="";
   LiveMonitor.event("RUN","START");
   startClipPolicy();
   planner.prepare();
@@ -343,6 +346,7 @@ public class AgentService extends AccessibilityService {
   paused=false;limitReached=true;
  }
  public void stopGoal(String reason){
+  decisionRequired=false;
   if(running||paused||limitReached)LiveMonitor.event("RUN","END");
   allowClips=false;
   if(running||paused||limitReached)message("end",reason);
@@ -417,7 +421,14 @@ public class AgentService extends AccessibilityService {
     request.put("vision",password?"unavailable":"nodes");
     if(advanceLoop(request,id))return;
    }
-   if(password||!Observation.needsImage(nodes,wantImage||icon!=null||region!=null||clip!=null)){
+   if(decisionRequired){
+    if(planner==null||!planner.api){automationFailed(I18n.text(this,"decision_key"),id);return;}
+    if(observedWindow<0||!DecisionPlan.available(request)){
+     automationFailed(I18n.text(this,"decision_unavailable"),id);return;
+    }
+    request.put("decision_required",true);
+   }
+   if(password||!Observation.needsImage(nodes,decisionRequired||wantImage||icon!=null||region!=null||clip!=null)){
     submitObservation(request,id,password?"unavailable":"nodes");return;
    }
    // Re-read the tree (including the password check) after hiding the overlay
@@ -470,7 +481,8 @@ public class AgentService extends AccessibilityService {
       match=plan.locate(frame);
      }finally{if(preview!=bitmap)preview.recycle();}
     }
-    if(match==null)frame=encodeFrame(bitmap,request,true,!nativeSize);
+    if(request.optBoolean("decision_required"))encodeMapping(bitmap,request);
+    else if(match==null)frame=encodeFrame(bitmap,request,true,!nativeSize);
    }
   }catch(Exception e){
    for(String key:new String[]{"image","preview_width","preview_height","jpeg","game_preview","region_x","region_y"})request.remove(key);
@@ -514,6 +526,16 @@ public class AgentService extends AccessibilityService {
    }
   }
   return changes*4>samples;
+ }
+ static void encodeMapping(Bitmap bitmap,JSONObject request)throws Exception{
+  int w=bitmap.getWidth(),h=bitmap.getHeight();
+  double scale=Math.min(1,1024.0/Math.max(w,h));
+  int pw=Math.max(1,(int)Math.round(w*scale)),ph=Math.max(1,(int)Math.round(h*scale));
+  Bitmap source=Bitmap.createScaledBitmap(bitmap,pw,ph,true);
+  try{
+   compressFrame(source,request,true);
+   request.put("width",w).put("height",h).put("preview_width",pw).put("preview_height",ph);
+  }finally{if(source!=bitmap)source.recycle();}
  }
  static GameFrame encodeFrame(Bitmap bitmap,JSONObject request,boolean adaptive,boolean preview)throws Exception{
   request.remove("game_preview");request.remove("region_x");request.remove("region_y");
@@ -563,6 +585,9 @@ public class AgentService extends AccessibilityService {
   region=null;
   if(!request.optBoolean("game_preview"))gameFrame=null;
   if(floating!=null)floating.reveal();
+  if(decisionRequired&&(!"image".equals(vision)||!request.has("image"))){
+   automationFailed(I18n.text(this,"decision_image"),id);return;
+  }
   if("unavailable".equals(vision)&&request.optJSONArray("nodes").length()==0){
    automationFailed(I18n.text(this,"no_screen"),id);return;
   }
@@ -616,6 +641,7 @@ public class AgentService extends AccessibilityService {
    }
    request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",true)
        .put("workspace",book().context());
+   if(decisionRequired)log(I18n.text(this,"decision_mapping"));
    LiveMonitor.event("OBSERVE",vision.equals("image")?"IMAGE":"UI");
    budget.consume();log(I18n.text(this,vision.equals("image")?"observing_image":vision.equals("nodes")?"observing_step":"image_unavailable",++step));
    DirectPlanner current=planner;new Thread(()->send(request,id,current)).start();
@@ -624,6 +650,9 @@ public class AgentService extends AccessibilityService {
  void send(JSONObject request,int id,DirectPlanner current){if(current==null)return;try{JSONObject action=current.next(request,gameFrame,(kind,text)->handler.post(()->{if(!running||generation!=id)return;if(kind.equals("summary_done")){if(!text.trim().isEmpty())log(I18n.text(AgentService.this,"thinking_prefix")+text);}else if(kind.equals("phase")){log(I18n.text(AgentService.this,text));}else if(android.os.SystemClock.uptimeMillis()-lastProgress>500){progress(I18n.text(AgentService.this,"thinking_prefix")+text);lastProgress=android.os.SystemClock.uptimeMillis();}}));handler.post(()->{if(running&&generation==id){wantImage=false;retries.reset();execute(action,id);}});}catch(Exception e){handler.post(()->{if(running&&generation==id)inferenceFailed(e,id);});}}
  void inferenceFailed(Exception error,int id){
   if(!running||generation!=id)return;
+  if(decisionRequired&&error instanceof PlannerAction.Rejected){
+   automationFailed(I18n.text(this,"decision_invalid")+" "+error.getMessage(),id);return;
+  }
   if(awaitingReview){
    // An invalid or interrupted review must not execute a stale proposed action.
    automationFailed(I18n.text(this,"clip_review_failed"),id);return;
@@ -721,12 +750,19 @@ public class AgentService extends AccessibilityService {
     }
     return;
    }
-   if((type.equals("play_game")||type.equals("decision_loop"))){
-    if(gameFrame==null||!gameFrame.pkg.equals(lastObservation.optString("package"))||gameSession!=null
-        ||(type.equals("decision_loop")?!Connections.get(this).apiSelected():!AutomationSettings.codeEnabled(this))){
+   if(type.equals("play_game")||type.equals("decision_loop")){
+    String pkg=lastObservation.optString("package");
+    boolean decision=type.equals("decision_loop");
+    if(decision){
+     if(!Connections.get(this).apiSelected()){automationFailed(I18n.text(this,"decision_key"),id);return;}
+     if(gameSession!=null||observedWindow<0||!DecisionPlan.canMap(lastObservation)){
+      automationFailed(I18n.text(this,"decision_unavailable"),id);return;
+     }
+     log(I18n.text(this,"decision_confirm"));
+    }else if(gameFrame==null||!gameFrame.pkg.equals(pkg)||gameSession!=null||!AutomationSettings.codeEnabled(this)){
      replan(id,"action_failed",failure(type,"failed","Game capture unavailable"));return;
     }
-    GameSession session=new GameSession(this,a,id,gameFrame.pkg);
+    GameSession session=new GameSession(this,a,id,pkg);
     gameSession=session;
     session.request();
     return;

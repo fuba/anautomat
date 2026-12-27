@@ -9,6 +9,9 @@ import java.io.IOException;
 
 final class GameGesture {
  static GestureDescription build(AgentService agent,String pkg,GameButtons buttons,int mask)throws Exception{
+  return build(agent,pkg,buttons,mask,-1);
+ }
+ static GestureDescription build(AgentService agent,String pkg,GameButtons buttons,int mask,int window)throws Exception{
   AccessibilityNodeInfo root=agent.getRootInActiveWindow();
   Point size=new Point();
   agent.getSystemService(android.hardware.display.DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealSize(size);
@@ -17,8 +20,9 @@ final class GameGesture {
       ||agent.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())
    throw new IOException("Game window changed");
   JSONArray nodes=new JSONArray();agent.tree(root,nodes,0);
-  if(!GameFrame.eligible(new JSONObject().put("package",pkg).put("nodes",nodes),true))
-   throw new IOException("Game controls unavailable");
+  JSONObject screen=new JSONObject().put("package",pkg).put("nodes",nodes);
+  if(window>=0?(root.getWindowId()!=window||!DecisionPlan.available(screen)):!GameFrame.eligible(screen,true))
+   throw new IOException("Controls unavailable");
   Rect bounds=new Rect(),bubble=new Rect();
   root.getBoundsInScreen(bounds);
   if(agent.floating!=null&&agent.floating.bubble.getGlobalVisibleRect(bubble)){

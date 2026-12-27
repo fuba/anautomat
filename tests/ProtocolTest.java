@@ -95,11 +95,25 @@ public final class ProtocolTest {
   check(last.change(480,490,"app",false)&&last.due()==510);
  }
  static void gameTests()throws Exception{
-  JSONObject screen=new JSONObject("{package:example.game,width:900,height:1600,preview_width:360,preview_height:640,game_preview:true,vision:'image',goal:'Tap star 3 times'}");
+  JSONObject screen=new JSONObject("{package:example.game,nodes:[],width:900,height:1600,preview_width:360,preview_height:640,game_preview:true,vision:'image',goal:'Tap star 3 times'}");
   String schema=PlannerAction.schema(false,true,true,false).toString();
   check(!schema.contains("play_game")&&PlannerAction.schema(false,true,true,false,true).toString().contains("play_game"));
   check(!schema.contains("decision_loop")&&PlannerAction.schema(false,true,true,false,false,false,false,false,true).toString().contains("decision_loop"));
   String loop=new JSONObject("{action:{type:decision_loop,mission:'Reach exit',reason:'Fast',moves:[{name:LEFT,buttons:[{x:60,y:450,start_ms:0,hold_ms:80}]},{name:RIGHT_FLIP,buttons:[{x:300,y:450,start_ms:0,hold_ms:120},{x:80,y:400,start_ms:40,hold_ms:70}]}]}}").toString();
+  JSONObject ordinary=new JSONObject("{package:example.dashboard,width:360,height:640,vision:image,nodes:[{text:Increase},{text:Decrease},{text:Reset},{text:Counter}],decision_required:true}");
+  String mapping=PlannerAction.mappingSchema().toString();
+  check(mapping.contains("decision_loop")&&mapping.contains("ask_user")&&mapping.contains("blocked")&&!mapping.contains("\"tap\"")&&!mapping.contains("play_game")&&!mapping.contains("macro"));
+  check(PlannerAction.schema(false,false,false,false,false,false,false,false,true).toString().contains("decision_loop"));
+  check(DecisionPlan.canMap(ordinary));
+  DecisionPlan nativePlan=new DecisionPlan(PlannerAction.decode(loop,ordinary),ordinary);
+  check(nativePlan.moves.get("LEFT").x[0]==60);
+  reject(()->PlannerAction.decode(new JSONObject("{action:{type:tap,x:1,y:2,reason:Skip}}").toString(),ordinary));
+  check(PlannerAction.decode(new JSONObject("{action:{type:blocked,reason:Unsafe}}").toString(),ordinary).getString("type").equals("blocked"));
+  for(String pkg:new String[]{"com.android.settings","android","dev.androiduse","com.google.android.permissioncontroller"})
+   reject(()->PlannerAction.decode(loop,new JSONObject(ordinary.toString()).put("package",pkg)));
+  for(String field:new String[]{"password","editable"})
+   reject(()->PlannerAction.decode(loop,new JSONObject(ordinary.toString()).put("nodes",new JSONArray().put(new JSONObject().put(field,true)))));
+  reject(()->PlannerAction.decode(loop,new JSONObject(ordinary.toString()).put("vision","nodes")));
   DecisionPlan plan=new DecisionPlan(PlannerAction.decode(loop,screen),screen);
   check(plan.moves.get("LEFT").x[0]==151&&plan.moves.get("RIGHT_FLIP").start[1]==40);
   for(String invalid:new String[]{"WAIT","FAILED","RIGHT_FLIP","A+B","left"})reject(()->PlannerAction.decode(loop.replace("LEFT",invalid),screen));
