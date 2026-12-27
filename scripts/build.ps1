@@ -1,4 +1,4 @@
-param([switch]$Release,[string]$Version="1.7.0-beta.10",[int]$VersionCode=0)
+param([switch]$Release,[string]$Version="1.7.0-beta.11",[int]$VersionCode=0)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -11,8 +11,8 @@ $android = "$sdk\platforms\android-36\android.jar"
 if (!(Test-Path $android) -or !(Test-Path "$bt\aapt2.exe")) { throw "Install Android SDK platform 36 and build-tools 36.0.0. The build never downloads SDK packages." }
 function Run([string]$tool, [string[]]$arguments) { & $tool @arguments; if ($LASTEXITCODE -ne 0) { throw "$tool failed: $LASTEXITCODE" } }
 Set-Location $root
-Run $python @('scripts/ci-security.py','download','--name','websocket','--name','slf4j')
-$clientJars=@('build/tools/websocket.jar','build/tools/slf4j.jar')
+Run $python @('scripts/ci-security.py','download','--name','websocket','--name','slf4j','--name','zxing')
+$clientJars=@('build/tools/websocket.jar','build/tools/slf4j.jar','build/tools/zxing.jar')
 & "$PSScriptRoot\sync-icon.ps1"
 & "$PSScriptRoot/build-native.ps1"
 $native=(Get-Content build/current-native.txt -Raw).Trim()

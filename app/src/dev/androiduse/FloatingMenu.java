@@ -74,6 +74,7 @@ final class FloatingMenu {
   menu=new ScrollView(service);panel=Ui.column(service);panel.setPadding(dp(6),0,dp(6),dp(6));
   if(summary!=null)panel.addView(Ui.text(service,summary,14,Ui.TEXT,true));
   goalControls=new GoalControls(service,true,this::close);input=goalControls.goal;panel.addView(goalControls);Ui.gap(panel,14);
+  add(I18n.text(service,"live_title")+(LiveMonitor.current!=null?"  ● "+LiveMonitor.current.count():""),()->{close();LiveActivity.open(service);});
   add(I18n.text(service,"control_center"),()->{close();service.startActivity(new Intent(service,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));});
   menu.addView(panel);surface.addView(menu,new LinearLayout.LayoutParams(-1,0,1));
   logs=new RunLogView(service,latest);logs.setVisibility(View.GONE);latest.setVisibility(View.GONE);surface.addView(logs,new LinearLayout.LayoutParams(-1,0,1));

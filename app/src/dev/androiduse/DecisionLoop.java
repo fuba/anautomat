@@ -100,11 +100,13 @@ final class DecisionLoop {
    return;
   }
   late=0;session.decisions++;last=move;
+  LiveMonitor.event("DECISION",DecisionPlan.OUTCOMES.contains(move)?move:"MOVE "+(new java.util.ArrayList<>(plan.moves.keySet()).indexOf(move)+1));
   if(DecisionPlan.OUTCOMES.contains(move)){
    if(!move.equals("WAIT"))session.finish(move);
   }else session.act(move,stamp);
  }
  void dispatched(String move,long time){
+  LiveMonitor.event("INPUT","MOVE "+(new java.util.ArrayList<>(plan.moves.keySet()).indexOf(move)+1));
   actions.put(time+" "+move);
   while(actions.length()>128)actions.remove(0);
  }
@@ -116,7 +118,7 @@ final class DecisionLoop {
  void tick(){
   long now=SystemClock.uptimeMillis();
   if(busy&&now-sent>5000){session.finish("api_timeout");return;}
-  if(now-updated>=1000){updated=now;session.agent.progress(metrics());}
+  if(now-updated>=1000){updated=now;LiveMonitor.event("METRICS",calls+" calls / "+rtt+" ms / "+session.stale+" late");session.agent.progress(metrics());}
  }
  void attachReview(){
   AgentService a=session.agent;

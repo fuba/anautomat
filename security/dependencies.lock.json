@@ -56,6 +56,16 @@
       "published_at": "2026-09-22T17:10:11Z"
     },
     {
+      "package": "com.google.zxing:core",
+      "published_at": "Wed, 31 Jan 2024 00:40:13 GMT",
+      "name": "zxing",
+      "sha256": "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82",
+      "url": "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar",
+      "ecosystem": "maven",
+      "version": "3.5.3",
+      "asset": "zxing.jar"
+    },
+    {
       "package": "org.java-websocket:Java-WebSocket",
       "published_at": "Sun, 15 Dec 2024 14:33:50 GMT",
       "name": "websocket",

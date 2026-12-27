@@ -154,6 +154,7 @@ class GameSession {
    public void onCompleted(GestureDescription g){touching=false;taps++;}
    public void onCancelled(GestureDescription g){if(active())finish("Gesture cancelled");}
   },null)){finish("Gesture rejected");return;}
+  if(loop==null)LiveMonitor.event("INPUT","GESTURE");
   if(loop!=null)loop.dispatched(action,now-started);
   agent.step++;agent.budget.consume();
  }
@@ -168,6 +169,7 @@ class GameSession {
  }
  void end(String reason){
   if(agent.gameSession!=this)return;
+  LiveMonitor.event("LOOP","END "+taps+" gestures");
   agent.gameSession=null;ready=false;
   agent.handler.removeCallbacks(timeout);agent.handler.removeCallbacks(consentTimeout);
   if(advice!=null)advice.close();

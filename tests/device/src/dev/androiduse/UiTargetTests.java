@@ -16,10 +16,11 @@ import org.json.*;
 
 /** Real accessibility selectors and actions, independent of interpreter startup. */
 public final class UiTargetTests extends Instrumentation {
- boolean projection,trials,live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential,dispatch,offline,bound;
- public void onCreate(Bundle state){super.onCreate(state);projection=state!=null&&"true".equals(state.getString("projection"));trials=state!=null&&"true".equals(state.getString("trials"));bound=state!=null&&"true".equals(state.getString("bound"));offline=state!=null&&"true".equals(state.getString("offline"));dispatch=state!=null&&"true".equals(state.getString("dispatch"));sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
+ boolean monitor,projection,trials,live,compare,display,liveReact,choice,terra,loop,pixels,reverse,throughput,survey,sequential,dispatch,offline,bound;
+ public void onCreate(Bundle state){super.onCreate(state);monitor=state!=null&&"true".equals(state.getString("monitor"));projection=state!=null&&"true".equals(state.getString("projection"));trials=state!=null&&"true".equals(state.getString("trials"));bound=state!=null&&"true".equals(state.getString("bound"));offline=state!=null&&"true".equals(state.getString("offline"));dispatch=state!=null&&"true".equals(state.getString("dispatch"));sequential=state!=null&&"true".equals(state.getString("sequential"));survey=state!=null&&"true".equals(state.getString("survey"));throughput=state!=null&&"true".equals(state.getString("throughput"));reverse=state!=null&&"true".equals(state.getString("reverse"));pixels=state!=null&&"true".equals(state.getString("pixels"));loop=state!=null&&"true".equals(state.getString("loop"));terra=state!=null&&"true".equals(state.getString("terra"));choice=state!=null&&"true".equals(state.getString("choice"));liveReact=state!=null&&"true".equals(state.getString("react"));display=state!=null&&"true".equals(state.getString("display"));compare=state!=null&&"true".equals(state.getString("compare"));live=state!=null&&"true".equals(state.getString("live"));start();}
  public void onStart(){Bundle result=new Bundle();int status=-1;Activity activity=null;try{
   activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));final Activity host=activity;
+  if(monitor){result.putString("stream",monitorTrial(host));finish(status,result);return;}
   if(projection){result.putString("stream",GameTrials.project(this,host,offline));finish(status,result);return;}
   if(trials){result.putString("stream",GameTrials.run(this,host));finish(status,result);return;}
   if(dispatch){result.putString("stream",dispatch(host));finish(status,result);return;}
@@ -250,6 +251,45 @@ public final class UiTargetTests extends Instrumentation {
     service.handler.removeCallbacksAndMessages(null);
    }
   });
+ }
+ String monitorTrial(Activity host)throws Exception{
+  LiveMonitor[] box=new LiveMonitor[1];
+  runOnMainSync(()->{
+   LiveMonitor m=box[0]=LiveMonitor.get(host);
+   m.wifi=new LiveWifi(m.context);
+   if(android.os.Build.VERSION.SDK_INT<31||host.checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE")==0)
+    m.ble=new LiveBle(m.context);
+  });
+  LiveMonitor m=box[0];
+  LiveWifi w=m.wifi;
+  try{
+   for(int i=0;i<100&&w.link==null&&!w.failed;i++)SystemClock.sleep(50);
+   if(w.link==null)throw new AssertionError("No private Wi-Fi listener");
+   java.net.URI uri=java.net.URI.create(w.link);
+   try(java.net.Socket deny=new java.net.Socket(uri.getHost(),uri.getPort())){
+    deny.setSoTimeout(3000);
+    deny.getOutputStream().write("GET /events HTTP/1.1\r\nAuthorization: Bearer wrong\r\n\r\n".getBytes());
+    if(!new java.io.BufferedReader(new java.io.InputStreamReader(deny.getInputStream())).readLine().contains("403"))throw new AssertionError("Unauthenticated");
+   }
+   try(java.net.Socket s=new java.net.Socket(uri.getHost(),uri.getPort())){
+    s.setSoTimeout(4000);
+    s.getOutputStream().write(("GET /events HTTP/1.1\r\nAuthorization: Bearer "+uri.getFragment()+"\r\n\r\n").getBytes());
+    java.io.BufferedReader in=new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream()));
+    if(!in.readLine().contains("200"))throw new AssertionError("Authentication");
+    while(!in.readLine().isEmpty()){}
+    if(!in.readLine().endsWith("LIVE CONNECTED")||w.viewers!=1)throw new AssertionError("Viewer count");
+    runOnMainSync(()->{LiveMonitor.action("secret");LiveMonitor.action("tap");});
+    if(!in.readLine().endsWith("PLAN ACTION")||!in.readLine().endsWith("PLAN TAP"))throw new AssertionError("Redaction or delivery");
+    if(m.ble!=null){
+     for(int i=0;i<160&&m.ble.link==null&&!m.ble.failed;i++)SystemClock.sleep(100);
+     if(m.ble.link==null||!m.ble.link.endsWith(LiveMonitor.hex(m.ble.key)))throw new AssertionError("BLE advertising failed");
+    }
+    runOnMainSync(LiveMonitor::stop);
+    try{while(in.readLine()!=null){}}catch(java.net.SocketException closed){}
+    if(LiveMonitor.current!=null)throw new AssertionError("Still sharing");
+   }
+   return "PASS: monitor Wi-Fi auth, stream, privacy, stop. BLE advertising "+(m.ble==null?"skipped":"OK")+"\n";
+  }finally{runOnMainSync(LiveMonitor::stop);}
  }
  String gameFrames(Activity host)throws Exception{
   Bitmap bitmap=Bitmap.createBitmap(900,1600,Bitmap.Config.ARGB_8888);

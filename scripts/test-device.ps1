@@ -1,4 +1,4 @@
-param([string]$Serial='emulator-5556',[switch]$GameTrials,[switch]$ProjectionTrial,[switch]$MotionTrial,[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
+param([string]$Serial='emulator-5556',[switch]$MonitorTrial,[switch]$GameTrials,[switch]$ProjectionTrial,[switch]$MotionTrial,[switch]$AutomationOnly,[switch]$ReversePixels,[switch]$LivePixels,[switch]$LiveThroughput,[switch]$LiveLoop,[switch]$LiveTerra,[switch]$LiveChoice,[switch]$LiveReact,[switch]$SequentialSurvey,[switch]$BoundDispatch,[switch]$OfflineDispatch,[switch]$LiveDispatch,[switch]$OfflineSurvey,[switch]$LiveSurvey,[switch]$OfflineLaunch,[switch]$LiveDisplay,[switch]$LiveForm,[switch]$CompareTransport,[switch]$PrepareGoal,[switch]$PrepareVisionGoal,[switch]$PrepareOverlayGoal,[switch]$PrepareTranslationGoal,[switch]$RestoreGoal)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot/environment.ps1"
@@ -20,6 +20,13 @@ Run "$jdk\bin\jar.exe" @('uf','build/device-tests/base.apk','-C',$testDex,'class
 Run "$bt\zipalign.exe" @('-f','4','build/device-tests/base.apk','build/device-tests/aligned.apk')
 Run "$bt\apksigner.bat" @('sign','--ks','build/debug.keystore','--ks-pass','pass:android','--out','build/device-tests/tests.apk','build/device-tests/aligned.apk')
 Run "$sdk\platform-tools\adb.exe" @('-s',$Serial,'install','-r','build/device-tests/tests.apk')
+if($MonitorTrial){
+ if((& "$sdk/platform-tools/adb.exe" -s $Serial emu avd name)[0].Trim() -ne 'AndroidUse_Test'){throw 'Dedicated emulator required'}
+ $output=& "$sdk/platform-tools/adb.exe" -s $Serial shell am instrument -w -e monitor true dev.androiduse.tests/dev.androiduse.UiTargetTests
+ $output
+ if($LASTEXITCODE -ne 0 -or ($output -join ' ') -notmatch 'PASS: monitor'){throw 'Monitor trial failed'}
+ return
+}
 if($GameTrials){
  $output=& "$sdk/platform-tools/adb.exe" -s $Serial shell am instrument -w -e trials true dev.androiduse.tests/dev.androiduse.UiTargetTests
  $output

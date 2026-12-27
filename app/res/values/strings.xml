@@ -253,4 +253,18 @@
  <string name="decision_limit">Maximum paid requests this session</string>
  <string name="decision_approve">Allow paid Decisions API calls and full-screen image sharing</string>
  <string name="decision_late">late</string>
+ <string name="live_title">Live Monitor</string>
+ <string name="live_wifi">Start Wi-Fi</string>
+ <string name="live_ble">Start Bluetooth LE</string>
+ <string name="live_stop">Stop sharing</string>
+ <string name="live_viewers">Viewers</string>
+ <string name="live_notice">Scan to watch. Anyone with the link can view for up to one hour. Only action types and counters are shared. Use trusted networks and nearby devices. Local traffic is not encrypted.</string>
+ <string name="live_network">Connect to Wi-Fi first.</string>
+ <string name="live_radio">Bluetooth LE advertising unavailable. Check permissions and Bluetooth.</string>
+ <string name="live_starting">Starting…</string>
+ <string name="live_copy">Copy link</string>
+ <string name="live_copied">Link copied</string>
+ <string name="live_all">Stop all sharing</string>
+ <string name="live_service">Enable accessibility first.</string>
+ <string name="live_paused">Paused while opening Live Monitor. Return to the target app to resume.</string>
 </resources>

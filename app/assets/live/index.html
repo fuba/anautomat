@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>anautomat · Live Monitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101010;color:#f4f4f2;font:14px system-ui,sans-serif;color-scheme:dark}
+main{max-width:1050px;margin:auto;padding:clamp(15px,4vw,44px);display:flex;flex-direction:column;height:100vh;height:100dvh;gap:18px}
+header,nav,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{border-bottom:1px solid #333;padding-bottom:17px}
+h1{font-size:19px;letter-spacing:-.7px;margin:0}span{color:#aaa}#status{margin-left:auto;font:12px monospace}
+#status:before{content:"";display:inline-block;width:7px;height:7px;background:#666;border-radius:50%;margin-right:8px}
+#status.on:before{background:white;box-shadow:0 0 10px #fff}
+button,select,input{font:inherit;color:inherit;border:1px solid #444;border-radius:10px;background:#191919;padding:11px 14px;max-width:100%}
+button,select{cursor:pointer}button:hover{border-color:#aaa}#go{background:#eee;color:#111;font-weight:600}
+#join{margin:auto;width:min(100%,455px)}h2{font-size:28px;letter-spacing:-1px;margin:0}
+p{line-height:1.6;color:#bbb}input{width:100%;margin:8px 0 14px}#error{color:#ffd4bd}
+#log{overflow:auto;flex:1;min-height:0;font:clamp(11px,1.8vw,15px)/1.7 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+#log div{display:grid;grid-template-columns:13ch 10ch 1fr;overflow-wrap:anywhere;padding:4px 0}
+time{color:#888}footer{color:#aaa;font:12px monospace;justify-content:space-between}
+[hidden]{display:none!important}@media(max-width:500px){#log div{grid-template-columns:10ch 9ch 1fr}time{width:8ch;overflow:hidden;white-space:nowrap}button,select{padding:10px}}
+</style>
+<main>
+<header><h1>anautomat</h1><span> / Live Monitor</span><span id="status">Offline</span></header>
+<section id="join"><h2 id="title">Connect a device</h2><p id="help"></p>
+<input type="password" id="invite" autocomplete="off" aria-label="Session link" placeholder="Session link">
+<button id="go">Connect</button> <button id="scan" hidden>Scan QR</button>
+<video id="video" muted playsinline hidden style="width:100%;margin-top:14px;border-radius:12px"></video><p id="error" role="alert"></p></section>
+<nav hidden><select aria-label="Events" id="filter"><option value="">All events</option></select>
+<button id="follow">Pause scroll</button><button id="full">Full screen</button><button id="leave">Disconnect</button></nav>
+<section id="log" hidden aria-label="Live events" tabindex="0"></section>
+<footer hidden><span id="stats"></span><span id="total"></span></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), ja=navigator.language.startsWith('ja'), tr=(en,jp)=>ja?jp:en;
+document.documentElement.lang=ja?'ja':'en';
+const wifi=location.protocol==='http:'&&location.pathname==='/', log=$('log'), filter=$('filter'), invite=$('invite');
+let token=location.hash.slice(1),server,device,stream,abort,buf='',follow=true,count=0,epoch=0;
+history.replaceState(null,'',location.pathname);
+const uuid='9580e4b6-aea1-40b3-a4a6-7eb769107121';
+const pattern=/^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.([a-f0-9]{32})$/;
+const valid=()=>wifi?/^[a-f0-9]{32}$/.test(token):pattern.test(token);
+const unsupported=tr('Use a Web Bluetooth browser such as Chrome on Android, or scan the Wi-Fi QR with your camera.','Android 版 Chrome などの Web Bluetooth 対応ブラウザーか、Wi-Fi の QR コードをご利用ください。');
+$('title').textContent=wifi?'Wi-Fi':'Bluetooth LE';
+$('help').textContent=wifi?tr('Scan the Wi-Fi QR on the same trusted network.','同じ信頼できるネットワークで Wi-Fi の QR を読み取ってください。'):
+ tr('Start Bluetooth LE in Live Monitor. Scan the QR with your camera or paste the Bluetooth link here. Choose the nearby device when prompted.','実況モニターで Bluetooth LE 配信を開始し、カメラで QR を読むか Bluetooth のリンクを貼り付けてください。接続時に近くの端末を選びます。');
+invite.hidden=valid();invite.placeholder=tr('Session link','配信リンク');
+$('go').textContent=tr('Connect','接続');$('leave').textContent=tr('Disconnect','切断');
+$('full').textContent=tr('Full screen','全画面');$('full').hidden=!document.fullscreenEnabled;
+filter.options[0].textContent=tr('All events','すべて');
+for(const kind of ['RUN','OBSERVE','PLAN','INPUT','DECISION','METRICS','REVIEW','CODE','LOOP','RESULT','LIVE'])filter.add(new Option(kind,kind));
+function scroll(){if(follow)log.scrollTop=log.scrollHeight}
+function auto(on){follow=on;$('follow').textContent=on?tr('Pause scroll','スクロール停止'):tr('Follow','最新へ');scroll()}
+function receive(chunk){
+ buf+=chunk;
+ const lines=buf.split('\n');buf=lines.pop();if(buf.length>256)buf='';
+ for(const line of lines){
+  const match=/^(\d{13}) ([A-Z]+) ([A-Za-z0-9 _/]{1,96})$/.exec(line);if(!match)continue;
+  const [,ms,kind,msg]=match,row=document.createElement('div'),time=document.createElement('time'),type=document.createElement('span');
+  const date=new Date(Number(ms));time.textContent=date.toTimeString().slice(0,8)+'.'+ms.slice(-3);
+  row.dataset.kind=type.textContent=kind;row.hidden=!!filter.value&&kind!==filter.value;row.append(time,type,document.createTextNode(msg));log.append(row);
+  if(kind==='METRICS')$('stats').textContent=msg;
+  $('total').textContent=++count+tr(' events',' 件');
+  if(log.childElementCount>1000)log.firstChild.remove();
+ }
+ scroll();
+}
+function show(active){
+ $('join').hidden=active;
+ for(const n of [document.querySelector('nav'),log,document.querySelector('footer')])n.hidden=!active;
+ $('status').textContent=active?'Live':tr('Offline','未接続');$('status').className=active?'on':'';
+ $('go').disabled=false;
+}
+const video=$('video'),scan=$('scan');
+let scanning=false;
+function stopScan(){
+ scanning=false;video.srcObject?.getTracks().forEach(t=>t.stop());video.srcObject=null;video.hidden=true;
+ scan.textContent=tr('Scan QR','QR をスキャン');
+}
+if(!wifi&&navigator.bluetooth&&navigator.mediaDevices&&window.BarcodeDetector){
+ BarcodeDetector.getSupportedFormats().then(formats=>{scan.hidden=!formats.includes('qr_code')}).catch(()=>{});
+ stopScan();
+ scan.onclick=async()=>{
+  if(scanning){stopScan();return}
+  scanning=true;scan.textContent=tr('Cancel','キャンセル');$('error').textContent='';
+  try{
+   const detector=new BarcodeDetector({formats:['qr_code']});
+   const camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+   if(!scanning){camera.getTracks().forEach(t=>t.stop());return}
+   video.srcObject=camera;video.hidden=false;await video.play();
+   while(scanning){
+    for(const code of await detector.detect(video)){
+     if(!scanning)return;
+     const prefix='https://fuba.github.io/anautomat/live/#';
+     if(code.rawValue.startsWith(prefix)&&pattern.test(code.rawValue.slice(prefix.length))){
+      token=code.rawValue.slice(prefix.length);invite.value='';invite.hidden=true;stopScan();
+      $('help').textContent=tr('QR recognized. Press Connect.','QR を読み取りました。接続を押してください。');return;
+     }
+    }
+    await new Promise(resolve=>setTimeout(resolve,200));
+   }
+  }catch(e){stopScan();$('error').textContent=tr('Use the camera app or paste the link.','カメラアプリかリンクの貼り付けをご利用ください。')}
+ };
+}
+function end(message){
+ stopScan();
+ epoch++;if(abort)abort.abort();if(stream)stream.removeEventListener('characteristicvaluechanged',notify);
+ if(device)device.removeEventListener('gattserverdisconnected',lost);
+ if(server?.connected)server.disconnect();
+ stream=server=device=abort=null;buf='';show(false);$('error').textContent=message;invite.hidden=false;
+}
+const lost=()=>end(tr('Connection closed.','接続が終了しました。'));
+const notify=e=>receive(new TextDecoder().decode(e.target.value));
+async function connect(){
+ stopScan();
+ if(invite.value.trim())token=invite.value.trim().split('#').pop();
+ if(!valid()){$('error').textContent=tr('Check the session link.','配信リンクを確認してください。');return}
+ invite.value='';$('go').disabled=true;$('error').textContent='';$('status').textContent=tr('Connecting…','接続中…');
+ const id=++epoch;log.replaceChildren();count=0;buf='';$('stats').textContent=$('total').textContent='';auto(true);
+ try{
+  if(wifi){
+   abort=new AbortController();
+   const res=await fetch('/events',{headers:{Authorization:'Bearer '+token},signal:abort.signal,cache:'no-store',redirect:'error'});
+   if(!res.ok)throw Error();
+   show(true);const reader=res.body.getReader(),decoder=new TextDecoder();
+   while(id===epoch){const {value,done}=await reader.read();if(done)break;receive(decoder.decode(value,{stream:true}))}
+   if(id===epoch)lost();
+  }else{
+   if(!navigator.bluetooth){end(unsupported);return}
+   const [,service,key]=pattern.exec(token);
+   device=await navigator.bluetooth.requestDevice({filters:[{services:[service]}]});
+   device.addEventListener('gattserverdisconnected',lost);
+   server=await device.gatt.connect();
+   stream=await (await server.getPrimaryService(service)).getCharacteristic(uuid);
+   await stream.writeValueWithResponse(Uint8Array.from(key.match(/../g),b=>parseInt(b,16)));
+   stream.addEventListener('characteristicvaluechanged',notify);await stream.startNotifications();if(id===epoch)show(true);
+  }
+ }catch(e){if(id===epoch)end(tr('Unable to connect. Check sharing and scan the current QR.','接続できません。配信を確認して最新の QR を読み取ってください。'))}
+}
+$('go').onclick=connect;$('leave').onclick=()=>end('');$('follow').onclick=()=>auto(!follow);
+filter.onchange=()=>{for(const row of log.children)row.hidden=!!filter.value&&row.dataset.kind!==filter.value;scroll()};
+log.onscroll=()=>{if(log.scrollHeight-log.scrollTop-log.clientHeight>30)auto(false)};
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+window.addEventListener('pagehide',()=>end(''));show(false);
+if(wifi&&valid())connect();else if(!wifi&&!navigator.bluetooth)$('error').textContent=unsupported;
+</script>
+</html>

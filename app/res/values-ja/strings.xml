@@ -253,4 +253,18 @@
  <string name="decision_limit">今回の有料リクエスト総数の上限</string>
  <string name="decision_approve">Decisions API の課金と画面全体の画像送信を許可する</string>
  <string name="decision_late">遅延破棄</string>
+ <string name="live_title">実況モニター</string>
+ <string name="live_wifi">Wi-Fi 配信を開始</string>
+ <string name="live_ble">Bluetooth LE 配信を開始</string>
+ <string name="live_stop">配信を停止</string>
+ <string name="live_viewers">視聴者</string>
+ <string name="live_notice">QR で視聴できます。リンクを知る人に最長1時間、操作の種類と数値を共有します。ローカル通信は暗号化されません。信頼できるネットワークと周囲の端末でご利用ください。</string>
+ <string name="live_network">Wi-Fi に接続してください。</string>
+ <string name="live_radio">BLE 配信を開始できません。権限と Bluetooth を確認してください。</string>
+ <string name="live_starting">開始中…</string>
+ <string name="live_copy">リンクをコピー</string>
+ <string name="live_copied">コピーしました</string>
+ <string name="live_all">すべての配信を停止</string>
+ <string name="live_service">先にユーザー補助を有効にしてください。</string>
+ <string name="live_paused">実況モニターを開いたため一時停止しました。対象アプリに戻って再開してください。</string>
 </resources>

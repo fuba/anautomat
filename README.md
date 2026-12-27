@@ -191,6 +191,10 @@ gh attestation verify anautomat.apk --repo fuba/anautomat
 
 The monochrome identity and original SVG mark are documented in [design/README.md](design/README.md). Run `scripts/sync-icon.ps1` after editing the mark; the build also runs it automatically.
 
+## Live Monitor
+
+Open **Live Monitor** from Settings or the floating menu before running a Goal. Start Wi-Fi, Bluetooth LE or both and share the corresponding QR. Watch from the same trusted Wi-Fi network or open the [Bluetooth pairing page](https://fuba.github.io/anautomat/live/) on a nearby compatible device. [Connection and privacy guide](docs/live.md).
+
 ## License
 
 [MIT](LICENSE).

@@ -1,7 +1,11 @@
-## Longer Decisions API sessions
+## Live Monitor
 
-The default and maximum for each decision loop is now **100,000 request attempts**, up from a default of 30. Retries count toward the total. Each session still requires approval. This is a request limit and charges can be substantial.
+Watch a text stream of automation events on another device. Open **Live Monitor** in Settings or the floating menu before starting a Goal. Choose Wi-Fi, Bluetooth LE or both.
 
-Choose a lower cap before starting if needed. The rate still defaults to 5 requests per second, with 2 and 10 also available. Open the floating menu to interrupt the session.
+- Scan the Wi-Fi QR on the same trusted LAN, or open the [Bluetooth pairing page](https://fuba.github.io/anautomat/live/) in a Web Bluetooth browser.
+- Filter events, pause scrolling and follow decision latency. Input contents, screenshots and free-form logs stay out of the stream.
+- Sharing is off by default. Opening the sharing screen pauses active automation. Closing it keeps the session available across runs. Stop sharing to invalidate links. Local traffic can be observed, so use trusted networks and devices.
+
+Wi-Fi streaming and BLE advertising were tested on an emulator. Physical BLE notification delivery remains unverified. See the [setup and privacy guide](https://github.com/fuba/anautomat/blob/v1.7.0-beta.11/docs/live.md).
 
 Enable **Include beta updates** in **Settings → Updates** or install **anautomat.apk** below over your existing release.

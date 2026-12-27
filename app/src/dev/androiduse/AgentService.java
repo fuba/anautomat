@@ -165,7 +165,7 @@ public class AgentService extends AccessibilityService {
   }
  }
  public void onInterrupt(){closeWeb();stopGoal(I18n.text(AgentService.this,"interrupted"));}
- public void onDestroy(){closeWeb();if(instance==this){stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
+ public void onDestroy(){closeWeb();if(instance==this){LiveMonitor.stop();stopGoal(I18n.text(AgentService.this,"service_stopped"));instance=null;}if(floating!=null){floating.destroy();floating=null;}super.onDestroy();}
  static final class Question {
   final String text;String draft="";boolean save=true;
   Question(String text){this.text=text;}
@@ -332,6 +332,7 @@ public class AgentService extends AccessibilityService {
    if(config.model().isEmpty()){log(I18n.text(this,"load_models"));return;}
    meter=new UsageMeter();planner=new DirectPlanner(this,meter);running=true;
   }
+  LiveMonitor.event("RUN","START");
   startClipPolicy();
   planner.prepare();
   closeWeb();launchers=null;wantImage=false;GoalSettings.goal(this,g);goal=g;paused=false;limitReached=false;budget.renew();retries.reset();generation++;step=0;
@@ -342,13 +343,14 @@ public class AgentService extends AccessibilityService {
   paused=false;limitReached=true;
  }
  public void stopGoal(String reason){
+  if(running||paused||limitReached)LiveMonitor.event("RUN","END");
   allowClips=false;
   if(running||paused||limitReached)message("end",reason);
   updates=new JSONArray();instructionDraft="";pending=null;running=false;paused=false;limitReached=false;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start(); log(reason);}
- public void pauseGoal(String reason){if(!running)return;
+ public void pauseGoal(String reason){if(!running)return;LiveMonitor.event("RUN","PAUSE");
   if(pending==null&&!reason.equals(I18n.text(this,"new_instruction")))message("status",reason);
   running=false;paused=true;generation++;cancelAutomation(reason);DirectPlanner old=planner;planner=null;if(old!=null)new Thread(old::cancel).start();log(reason);}
- public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);planner.prepare();log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
+ public void resumeGoal(){if(!paused||pending!=null||Connections.get(this).busy())return;LiveMonitor.event("RUN","RESUME");retries.reset();paused=false;running=true;generation++;planner=new DirectPlanner(this,meter);planner.prepare();log(I18n.text(AgentService.this,"resume_prefix")+goal);int id=generation;handler.postDelayed(()->observe(id),500);}
  public void continueGoal(){if(!limitReached||Connections.get(this).busy())return;limitReached=false;budget.renew();retries.reset();running=true;generation++;planner=new DirectPlanner(this,meter);planner.prepare();log(I18n.text(AgentService.this,"continue_prefix")+goal);observeAfterComposer();}
  void tree(AccessibilityNodeInfo n,JSONArray out,int depth)throws Exception{
   if(n==null||depth>18||out.length()>=350)return;
@@ -614,6 +616,7 @@ public class AgentService extends AccessibilityService {
    }
    request.put("history",new JSONArray(history.toString())).put("sandbox_state",sandboxState).put("workspace_available",true)
        .put("workspace",book().context());
+   LiveMonitor.event("OBSERVE",vision.equals("image")?"IMAGE":"UI");
    budget.consume();log(I18n.text(this,vision.equals("image")?"observing_image":vision.equals("nodes")?"observing_step":"image_unavailable",++step));
    DirectPlanner current=planner;new Thread(()->send(request,id,current)).start();
   }catch(Exception e){automationFailed(I18n.text(this,"observe_failed")+e.getMessage(),id);}
@@ -644,6 +647,7 @@ public class AgentService extends AccessibilityService {
    if(review==null){automationFailed(I18n.text(this,"clip_review_failed"),id);return;}
    a.remove("_clip_review");
    String summary=I18n.text(this,"clip_review",review.optString("observed"),review.optString("adjustment"));
+   LiveMonitor.event("REVIEW","ADJUST");
    log(summary);message("status",summary);
    remember(review);
    awaitingReview=false;
@@ -687,6 +691,7 @@ public class AgentService extends AccessibilityService {
    if(canRecordGesture&&allowClips&&lastObservation.optBoolean("can_record")&&!recordNextIn.isEmpty()
       &&recordNextIn.equals(lastObservation.optString("package"))&&!a.has("record_seconds"))a.put("record_seconds",15);
    if(!type.equals("ask_user")&&!type.equals("done")&&!type.equals("blocked"))message("action",a.optString("reason"));
+   LiveMonitor.action(type);
    log(type+" • "+a.optString("reason"));remember(a);
    if(type.equals("ask_user")){ask(a.getString("text"));return;}
    if(type.equals("record_screen")){
