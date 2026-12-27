@@ -20,7 +20,7 @@ public final class GameConsent extends Activity {
   page.addView(Ui.text(this,I18n.text(this,"game_title"),22,Ui.TEXT,true));Ui.gap(page,16);
   DecisionLoop loop=session.loop;
   Spinner frequency=new Spinner(this),budget=new Spinner(this);
-  int[] rates={2,5,10},limits={30,100,300,1000};
+  int[] rates={2,5,10},limits={30,100,300,1000,10000,DecisionLoop.MAX_REQUESTS};
   if(loop!=null){
    page.addView(Ui.text(this,I18n.text(this,"decision_notice",session.pkg),16,Ui.TEXT,false));
    page.addView(Ui.text(this,loop.plan.mission,15,Ui.TEXT,true));
@@ -32,7 +32,10 @@ public final class GameConsent extends Activity {
    frequency.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"2","5","10"}));
    frequency.setSelection(1);page.addView(frequency);
    page.addView(Ui.text(this,I18n.text(this,"decision_limit"),14,Ui.TEXT,true));
-   budget.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"30","100","300","1000"}));
+   String[] labels=new String[limits.length];
+   for(int i=0;i<limits.length;i++)labels[i]=java.text.NumberFormat.getIntegerInstance().format(limits[i]);
+   budget.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+   budget.setSelection(limits.length-1);
    page.addView(budget);
   }else page.addView(Ui.text(this,I18n.text(this,"game_notice",session.pkg,session.seconds),16,Ui.TEXT,false));
   GameButtons buttons=session.buttons;

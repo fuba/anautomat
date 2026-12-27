@@ -8,6 +8,10 @@ import org.json.*;
 
 /** One outstanding decision. All session state except connection cancellation lives on the main thread. */
 final class DecisionLoop {
+ static final int MAX_REQUESTS=100_000;
+ static boolean hasBudget(int calls,int limit){
+  return calls>=0&&calls<limit&&limit<=MAX_REQUESTS;
+ }
  static final int MAX_AGE=500;
  final GameSession session;
  final DecisionPlan plan;
@@ -38,7 +42,7 @@ final class DecisionLoop {
   try{
    history.add(elapsed,data);
    if(busy||now<next||session.touching)return;
-   if(calls>=limit){session.finish("request_limit");return;}
+   if(!hasBudget(calls,limit)){session.finish("request_limit");return;}
    JSONArray content=history.recent(elapsed);
    JSONArray tail=new JSONArray();
    for(int i=Math.max(0,actions.length()-6);i<actions.length();i++)tail.put(actions.get(i));

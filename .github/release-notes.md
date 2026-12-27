@@ -1,11 +1,7 @@
-## Visual decisions and longer recordings
+## Longer Decisions API sessions
 
-- Ask anautomat to use `decision_loop` for a fast visual task. It maps touch controls once, then GPT-6 Luna selects a move, waits or ends the attempt from recent images. Use only where automation is allowed.
-- Select an OpenAI API key. Review the mission and gestures, choose a request rate and total count, then approve paid full-display sharing. Notifications can appear in images. Keep private information off screen. Open the floating menu to interrupt and inspect timing and request counts.
-- Goal recordings now default to 15 seconds for initial observation, failures and requested retries. The planner can specify 1–60 seconds. With clips enabled it can also review recent frames from a completed loop alongside timed inputs.
+The default and maximum for each decision loop is now **100,000 request attempts**, up from a default of 30. Retries count toward the total. Each session still requires approval. This is a request limit and charges can be substantial.
 
-The default loop cap is 30 paid requests at up to 5 per second. Network and model delays can reduce throughput. Real games and paid API performance remain unverified. See [setup and limits](https://github.com/fuba/anautomat/blob/v1.7.0-beta.9/docs/automation.md#visual-decision-loop).
+Choose a lower cap before starting if needed. The rate still defaults to 5 requests per second, with 2 and 10 also available. Open the floating menu to interrupt the session.
 
-## Install
-
-Enable **Include beta updates** in **Settings → Updates**, or install **anautomat.apk** below over an existing release. Turning beta updates off keeps the current installation until a newer stable build is available.
+Enable **Include beta updates** in **Settings → Updates** or install **anautomat.apk** below over your existing release.
