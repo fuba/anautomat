@@ -7,14 +7,14 @@
       "sha": "3d3c42e5aac5ba805825da76410c181273ba90b1"
     },
     {
-      "version": "v7.0.1",
+      "version": "v7.0.2",
       "repository": "actions/upload-artifact",
-      "sha": "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+      "sha": "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     },
     {
-      "version": "v4.38.2",
+      "version": "v4.39.7",
       "repository": "github/codeql-action",
-      "sha": "2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2"
+      "sha": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
     },
     {
       "version": "v4.2.2",
